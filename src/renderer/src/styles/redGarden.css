@@ -1,0 +1,857 @@
+/* Red Garden. Scoped to the application root, including the detached browser HUD. */
+.app[data-app-skin|="red-garden"] {
+  color-scheme: dark;
+  --canvas-bg: #0a080b;
+  --dot: #61223748;
+  --surface: #1a1016;
+  --surface-soft: #2b1620;
+  --text: #fff0e8;
+  --text-dark: #220910;
+  --text-muted: #be97a0;
+  --text-muted-on-dark: #d1a9b0;
+  --primary: #ff657a;
+  --primary-hover: #ff8e9c;
+  --secondary: #ffc2bc;
+  --accent: #ff4059;
+  --blue: #a9ccf9;
+  --yellow: #ffd2a3;
+  --pink: #fca6b7;
+  --success: #a5d9bb;
+  --danger: #c52543;
+  --border: #663042;
+  --shadow-sm: 0 4px 14px #0003;
+  --shadow-md: 0 8px 26px #0005;
+  --shadow-lg: 0 20px 68px #0009;
+  --home-launcher-dock: #211118;
+  --home-launcher-tile: #311522;
+  --home-launcher-text: var(--text);
+  --home-browser: #40202c;
+  --home-browser-text: var(--text);
+  --home-clock: #211118;
+  --home-clock-text: var(--text);
+  --home-settings: #361725;
+  --home-settings-text: var(--text);
+  --home-media: #29141d;
+  --home-media-text: var(--text);
+  --garden-line: #4c2030;
+  --garden-light: #f4d0cc;
+  --garden-ink: #100a0e;
+  --garden-hover: #401722;
+  --garden-backdrop: #090408ae;
+  --garden-dialog: linear-gradient(145deg, #2c101c, #170e15 66%);
+  --garden-panel: #311722;
+  --garden-active: #541323;
+  --garden-hud: #1d1119;
+  --garden-header: #201219;
+  --garden-bar: linear-gradient(#21141b, #161015);
+  --garden-home: radial-gradient(ellipse at 15% 24%, #7a122523, transparent 52%), #0a080bf2;
+  --garden-label: #ff969d;
+  --garden-meter: #3a1c27;
+  --garden-dock: linear-gradient(180deg, #211118, #150d12);
+}
+
+.app[data-app-skin="red-garden-light"] {
+  color-scheme: light;
+  --canvas-bg: #f7eceb;
+  --dot: #a5466a33;
+  --surface: #fffaf8;
+  --surface-soft: #f7e7e8;
+  --text: #401f2e;
+  --text-dark: #fffaf9;
+  --text-muted: #865b68;
+  --text-muted-on-dark: #805460;
+  --primary: #aa3155;
+  --primary-hover: #842046;
+  --secondary: #933452;
+  --accent: #bd3158;
+  --blue: #4b668a;
+  --yellow: #905523;
+  --pink: #a84868;
+  --success: #326e5f;
+  --danger: #b72348;
+  --border: #dfb8bd;
+  --shadow-sm: 0 4px 14px #68213e0c;
+  --shadow-md: 0 8px 26px #74294314;
+  --shadow-lg: 0 20px 64px #671b3b20;
+  --home-launcher-dock: #fff9f6;
+  --home-launcher-tile: #f6e1e4;
+  --home-browser: #f0d7dc;
+  --home-clock: #fceeee;
+  --home-settings: #f2d5dd;
+  --home-media: #f6e8e7;
+  --garden-line: #e6bdc2;
+  --garden-light: #6c3345;
+  --garden-ink: #fffcfa;
+  --garden-hover: #f4d8de;
+  --garden-backdrop: #54223649;
+  --garden-dialog: linear-gradient(145deg, #ffefee, #fffaf8 66%);
+  --garden-panel: #f9e6e8;
+  --garden-active: #f6ccd6;
+  --garden-hud: #fff7f5;
+  --garden-header: #f8e4e6;
+  --garden-bar: linear-gradient(#fff9f6, #faedec);
+  --garden-home: radial-gradient(ellipse at 15% 25%, #f9cdd651, transparent 54%), #fffaf8f5;
+  --garden-label: #a12e52;
+  --garden-meter: #f3dade;
+  --garden-dock: linear-gradient(180deg, #fffbf9, #fff0ef);
+}
+
+/* Panels use the same opaque ink as the prompt. No tool or launch state
+   comes from the theme, including the permissions and project selector. */
+.app[data-app-skin|="red-garden"] .dialog-backdrop {
+  background: var(--garden-backdrop);
+  backdrop-filter: blur(7px);
+}
+.app[data-app-skin|="red-garden"] .launch-dialog {
+  color: var(--text);
+  background: var(--garden-dialog);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: var(--shadow-lg);
+}
+.app[data-app-skin|="red-garden"] .launch-dialog__toolbar {
+  justify-content: space-between;
+  align-items: center;
+  height: 40px;
+  margin-bottom: 19px;
+}
+.app[data-app-skin|="red-garden"] .launch-dialog__toolbar::before {
+  content: attr(data-provider-label);
+  font: 650 22px/1.2 var(--font-mono);
+  letter-spacing: -.04em;
+}
+.app[data-app-skin|="red-garden"] .launch-dialog :is(
+  .launch-dialog__close, .launch-dialog__provider, .launch-projects__favorite, .launch-projects__row,
+  .profile-picker__trigger, .launch-advanced, .profile-button, .role-note, .folder-field
+) {
+  color: var(--garden-light);
+  border-radius: 12px;
+  background: var(--garden-panel);
+  box-shadow: inset 0 0 0 1px var(--garden-line);
+}
+.app[data-app-skin|="red-garden"] .launch-dialog .folder-field {
+  color: var(--text);
+  background: var(--garden-ink);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.app[data-app-skin|="red-garden"] .folder-field small { color: var(--text-muted-on-dark); opacity: 1; }
+.app[data-app-skin|="red-garden"] .folder-field strong { font: 600 16px/1.35 var(--font-mono); }
+.app[data-app-skin|="red-garden"] .folder-field__paste { background: var(--surface-soft); box-shadow: inset 1px 0 var(--border); }
+.app[data-app-skin|="red-garden"] .launch-dialog :is(.launch-projects__toggle, .launch-projects__star, .launch-projects__select) {
+  color: var(--garden-light);
+}
+.app[data-app-skin|="red-garden"] .launch-dialog .launch-projects__star[aria-pressed="true"] { color: var(--yellow); }
+.app[data-app-skin|="red-garden"] .launch-dialog :is(.folder-field__picker, .folder-field__paste,
+  .launch-dialog__close, .profile-picker__trigger, .launch-projects__toggle, .launch-projects__star,
+  .launch-projects__select, .profile-button):is(:hover, :focus-visible):not(:disabled) {
+  color: var(--text);
+  background: var(--garden-hover);
+}
+.app[data-app-skin|="red-garden"] .launch-dialog .profile-button--active {
+  color: var(--text);
+  background: var(--garden-active);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.app[data-app-skin|="red-garden"] .launch-dialog .launch-submit {
+  color: var(--text-dark);
+  background: var(--accent);
+  border-radius: 12px;
+}
+.app[data-app-skin|="red-garden"] .launch-dialog .launch-submit:hover:enabled { background: var(--primary-hover); }
+.app[data-app-skin|="red-garden"] .launch-dialog .role-note {
+  background: var(--surface-soft);
+  color: var(--garden-light);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.app[data-app-skin|="red-garden"] .launch-dialog .danger-note {
+  background: #4a211e;
+  color: #ffd2a3;
+  border: 1px solid #844833;
+}
+.app[data-app-skin|="red-garden"] .launch-dialog .danger-note span { opacity: 1; }
+.app[data-app-skin|="red-garden"] .dialog-error { background: #731831; color: #fff5f6; }
+.app[data-app-skin|="red-garden"] :is(.garden-wind, .garden-toggle, .garden-compass, .garden-tone,
+  .launcher-button, .settings-button, .usage-row, .launch-dialog button):focus-visible {
+  outline: 2px solid var(--primary-hover);
+  outline-offset: -3px;
+}
+.app[data-app-skin|="red-garden"] :is(.settings-panel, .shortcut-reference-dialog, .terminal-link-dialog,
+  .usage-history, .home-time-editor, .duo-panel, .canvas-command-palette, .handoff-dialog) {
+  color: var(--text);
+  background-color: var(--surface);
+  border-color: var(--border);
+}
+.app[data-app-skin|="red-garden"] .settings-panel__sidebar { background: var(--garden-header); }
+.app[data-app-skin|="red-garden"] .settings-tabs__indicator > i { background: var(--garden-active); }
+.app[data-app-skin|="red-garden"] .settings-tabs__button--active { color: var(--text); }
+.app[data-app-skin|="red-garden"] .app-skin-choice[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--garden-active);
+}
+.app[data-app-skin|="red-garden"] :is(.canvas-controls, .shortcut-hints, .duo-launch:not([aria-expanded="true"]),
+  .usage-history-trigger, .canvas-minimap, .toast, .home-editor-toolbar) {
+  background: var(--garden-hud);
+  color: var(--garden-light);
+  box-shadow: inset 0 0 0 1px var(--garden-line), var(--shadow-sm);
+}
+.app[data-app-skin|="red-garden"] :is(.canvas-controls button, .shortcut-hints > summary) { color: var(--garden-light); }
+.app[data-app-skin|="red-garden"] :is(.canvas-controls button, .shortcut-hints, .duo-launch:not([aria-expanded="true"]),
+  .usage-history-trigger, .canvas-minimap):is(:hover, :focus-visible) {
+  color: var(--text);
+  background: var(--garden-hover);
+}
+.app[data-app-skin|="red-garden"] .canvas-minimap__home { border-color: #ff6078; background: #ff40592c; }
+.app[data-app-skin|="red-garden"] .terminal-card[data-border-skin="classic"]:not([data-custom-border-skin]) {
+  border-color: var(--border);
+}
+.app[data-app-skin|="red-garden"] .terminal-card[data-border-skin="classic"]:not([data-custom-border-skin]) .terminal-card__header {
+  background: var(--garden-header);
+  color: var(--text);
+  box-shadow: inset 0 -1px var(--garden-line);
+}
+.app[data-app-skin|="red-garden"] .terminal-card[data-border-skin="classic"]:not([data-custom-border-skin]):is(:focus-within, .terminal-card--selected) {
+  box-shadow: 0 0 0 2px var(--accent), var(--shadow-lg);
+}
+.app[data-app-skin|="red-garden"] .titlebar {
+  background: var(--garden-bar);
+  color: var(--garden-light);
+  border-color: var(--garden-line);
+  font-family: var(--font-mono);
+}
+.app[data-app-skin|="red-garden"] .titlebar__subtitle { color: var(--text-muted-on-dark); }
+.app[data-app-skin|="red-garden"] .titlebar__build { border-color: var(--border); color: var(--primary); }
+.app[data-app-skin|="red-garden"] .workspace.pattern-dots::before {
+  background-image: radial-gradient(circle, var(--dot) 1px, transparent 1.15px);
+  background-size: 22px 22px;
+}
+
+/* Within the existing Home bounds, the presentation slots still own the
+   actual core widgets, events and focus ids. The layout editor bypasses this. */
+.home-zone[data-garden] {
+  --garden-pad: 3.65%;
+  --garden-high: 10%;
+  --garden-deck: 16.7%;
+  --garden-foot: 6.7%;
+  --garden-list-height: 34.6%;
+  --garden-body-height: 35%;
+  isolation: isolate;
+  background: var(--garden-home);
+  box-shadow: inset 0 0 0 1px var(--garden-line), var(--shadow-md);
+  border-radius: 20px;
+}
+.home-zone[data-garden] .home-widget-slot > .tile {
+  box-shadow: none;
+  border: 0;
+  background-color: transparent;
+}
+.home-zone[data-garden] [data-canvas-widget-id="home:core.settings"] {
+  right: var(--garden-pad);
+  top: 2%;
+  width: 40px;
+  height: 40px;
+}
+.home-zone[data-garden] .settings-button {
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  color: var(--garden-light);
+  border-radius: 10px;
+}
+.garden-prompt, .garden-wind, .garden-toggle {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  color: var(--text);
+  font: 550 16px/1 var(--font-mono);
+}
+.garden-prompt {
+  left: var(--garden-pad);
+  top: 2%;
+  height: 40px;
+  gap: .6em;
+  font-weight: 700;
+  font-size: 20px;
+  letter-spacing: -.03em;
+}
+.garden-prompt b, .garden-toggle b, .garden-colon { color: var(--accent); }
+.garden-prompt i { width: .55em; height: 1.03em; margin-left: -.28em; background: var(--accent); }
+.garden-wind, .garden-toggle, .garden-compass, .garden-tone {
+  border: 0;
+  padding: 0;
+  pointer-events: auto;
+  background: transparent;
+  cursor: pointer;
+}
+.garden-compass:disabled { pointer-events: none; opacity: 1; }
+.garden-wind, .garden-toggle {
+  gap: 10px;
+  padding: 0 11px;
+  min-height: 38px;
+  border-radius: 9px;
+  color: var(--garden-light);
+}
+.garden-wind { right: calc(var(--garden-pad) + 52px); top: 2%; height: 40px; }
+.garden-tone {
+  position: absolute;
+  right: calc(var(--garden-pad) + 201px);
+  top: 2%;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  color: var(--garden-light);
+}
+.garden-wind:disabled, .garden-toggle:disabled { opacity: .53; cursor: default; }
+.garden-wind i { width: 32px; height: 19px; padding: 2px; border-radius: 12px; background: #593849; }
+.garden-wind i::before {
+  content: "";
+  display: block;
+  width: 15px;
+  height: 15px;
+  background: #fff5ee;
+  border-radius: 50%;
+  transition: transform .18s ease;
+}
+.garden-wind[aria-pressed="true"] { color: var(--secondary); }
+.garden-wind[aria-pressed="true"] i { background: #d82643; }
+.garden-wind[aria-pressed="true"] i::before { transform: translateX(13px); }
+.garden-toggle { bottom: .6%; left: calc(var(--garden-pad) - 10px); }
+.garden-toggle[aria-pressed="false"] { text-decoration: line-through; color: var(--text-muted-on-dark); }
+.home-zone[data-garden] :is(.settings-button, .garden-wind, .garden-toggle, .garden-tone):hover:not(:disabled) {
+  color: var(--text);
+  background: var(--garden-hover);
+}
+.garden-compass {
+  position: absolute;
+  top: calc(var(--garden-high) + var(--garden-body-height) / 2);
+  left: 3%;
+  width: 21%;
+  aspect-ratio: 1;
+  translate: 0 -50%;
+  border-radius: 50%;
+  background: url("../assets/red-garden/compass.svg") center/contain no-repeat;
+}
+.garden-compass i {
+  display: block;
+  position: absolute;
+  inset: 0;
+  background: url("../assets/red-garden/needle.svg") center/contain no-repeat;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .garden-compass i { transition: transform .105s ease-out; }
+}
+.garden-compass:hover:enabled { filter: brightness(1.15); }
+.home-zone[data-garden] [data-canvas-widget-id="home:core.clock"],
+.home-zone[data-garden] [data-canvas-widget-id="home:core.limits"] {
+  left: 26.4%;
+  width: 22%;
+}
+.home-zone[data-garden] [data-canvas-widget-id="home:core.clock"] {
+  top: calc(var(--garden-high) + 1.25%);
+  height: 17.5%;
+}
+.home-zone[data-garden] .clock-tile:not(.clock-tile--dashboard) {
+  justify-items: start;
+  gap: 13px;
+  border-radius: 0;
+  color: var(--text);
+}
+.home-zone[data-garden] .clock-tile__time { font-size: 30cqw; font-weight: 650; letter-spacing: -.077em; }
+.home-zone[data-garden] .clock-tile__date {
+  display: block;
+  font: 500 6.7cqw/1.3 var(--font-sans);
+  color: var(--garden-light);
+  opacity: 1;
+}
+.home-zone[data-garden] .clock-tile__date::first-letter { text-transform: uppercase; }
+.home-zone[data-garden] [data-canvas-widget-id="home:core.limits"] {
+  top: calc(var(--garden-high) + 21.3%);
+  height: calc(var(--garden-body-height) - 21.3%);
+}
+.home-zone[data-garden] .limits-list {
+  grid-template-rows: none;
+  grid-auto-rows: max-content;
+  gap: 13px;
+  padding: 3px 6px 6px 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.home-zone[data-garden] .limits-list__empty { padding: 10px; }
+.garden-quota { display: grid; min-width: 0; gap: 12px; font-size: 15px; }
+.garden-quota__label, .garden-quota__details {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--garden-light);
+  font-weight: 650;
+}
+.garden-quota__label strong { color: var(--garden-label); white-space: nowrap; }
+.garden-quota__bar, .garden-quota__bar i {
+  display: block;
+  height: 13px;
+  background: var(--garden-meter);
+}
+.garden-quota__bar {
+  margin: 10px 0 7px;
+  mask-image: repeating-linear-gradient(90deg, black 0 calc(12.5% - 2px), transparent calc(12.5% - 2px) 12.5%);
+}
+.garden-quota__bar i {
+  background: linear-gradient(90deg, #85122b 0 12.5%, #b51431 12.5% 25%, #e21c3f 25% 37.5%,
+    #fe3650 37.5% 50%, #ff6b79 50% 62.5%, #ffa2a3 62.5% 75%, #ffbdba 75% 87.5%, #ffddd5 87.5%);
+}
+.garden-quota__details { font: 500 13px/1.4 var(--font-mono); color: var(--text-muted-on-dark); }
+.garden-quota__state { line-height: 1.3; color: var(--text-muted-on-dark); }
+.garden-quota__state .limits-settings-link { display: block; color: var(--primary); margin-top: 5px; }
+.home-zone[data-garden] [data-canvas-widget-id="home:core.sessions"] {
+  right: var(--garden-pad);
+  top: var(--garden-high);
+  width: 42.8%;
+  height: var(--garden-list-height);
+}
+.home-zone[data-garden] .usage-list {
+  display: block;
+  padding: 0 3px 0 0;
+  border-radius: 0;
+  scrollbar-gutter: auto;
+  scrollbar-color: var(--border) transparent;
+}
+.home-zone[data-garden] .usage-list h2 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding: 3px 2px 14px;
+  color: var(--text);
+  background: var(--surface);
+  border-bottom: 1px dashed var(--primary);
+  font: 650 22px/1.22 var(--font-mono);
+  letter-spacing: -.04em;
+}
+.home-zone[data-garden] .usage-list h2 span { font-size: 19px; color: var(--accent); }
+.home-zone[data-garden] .home-empty {
+  min-height: 0;
+  height: calc(100% - 46px);
+  padding: 16px;
+  background: transparent;
+  color: var(--text-muted-on-dark);
+  font: 500 16px/1.45 var(--font-mono);
+}
+.home-zone[data-garden] .usage-row-wrap { min-height: 64px; }
+.home-zone[data-garden] .usage-list .usage-row {
+  min-height: 64px;
+  padding: 7px 7px 7px 13px;
+  grid-template-columns: 39px minmax(0, 1fr) auto;
+  gap: 13px;
+  color: var(--text);
+  border-bottom: 1px solid var(--garden-line);
+  border-radius: 0;
+  background: transparent;
+}
+.home-zone[data-garden] .usage-row-wrap:last-child .usage-row { border-bottom-color: transparent; }
+.home-zone[data-garden] .usage-row:is(:hover, :focus-visible) { background: var(--garden-hover); }
+.home-zone[data-garden] .usage-list .usage-row::before {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 0;
+  width: 3px;
+  height: 28px;
+  border-radius: 2px;
+  transform: translateY(-50%);
+  background: transparent;
+}
+.home-zone[data-garden] .usage-list .usage-row[aria-current="true"]::before { background: var(--accent); }
+.home-zone[data-garden] .usage-row__copy strong { font: 650 18px/1.15 var(--font-sans); }
+.home-zone[data-garden] .usage-row__copy span { font: 500 14px/1.25 var(--font-mono); color: var(--text-muted-on-dark); }
+.home-zone[data-garden] .usage-list .provider-icon { --provider-icon-art-size: 37px; width: 39px; height: 39px; }
+.garden-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted-on-dark);
+  font: 600 15px/1.25 var(--font-sans);
+}
+.garden-status::before { content: ""; width: 9px; height: 9px; border: 1.5px solid currentColor; border-radius: 50%; }
+[data-session-tone="working"] .garden-status { color: var(--garden-label); }
+[data-session-tone="working"] .garden-status::before { background: var(--accent); border: 0; box-shadow: 0 0 9px #f41e4780; }
+[data-session-tone="waiting"] .garden-status { color: var(--yellow); }
+[data-session-tone="waiting"] .garden-status::before { background: currentColor; transform: rotate(45deg); border: 0; border-radius: 2px; }
+[data-session-status="failed"] .garden-status { color: var(--garden-label); }
+.usage-row-wrap:has(.usage-row__failure-trigger) .garden-status { margin-right: 40px; }
+
+/* The flowerbed is a single static resource. Only seven small sprite boxes
+   move, clipped below the data widgets and removed by the visibility guard. */
+.garden-bed {
+  position: absolute;
+  inset: 45% 0 15%;
+  pointer-events: none;
+  overflow: clip;
+}
+.garden-bed::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("../assets/red-garden/garden.webp") center top / 100% auto no-repeat;
+  mask-image: linear-gradient(black 68%, #000b 86%, transparent);
+}
+.garden-petals { position: absolute; inset: 0; transition: opacity .65s; }
+.garden-bed[data-wind-resting] .garden-petals { opacity: 0; }
+.garden-bed[data-wind-resting] .garden-petals i { animation-play-state: paused; }
+.garden-petals i {
+  position: absolute;
+  width: 42px;
+  height: 42px;
+  background: url("../assets/red-garden/petals.svg") left center / 400% 100% no-repeat;
+  animation: red-garden-drift 17s ease-in-out infinite both;
+}
+.garden-petals i:nth-child(1) { left: 10%; top: 17%; }
+.garden-petals i:nth-child(2) { left: 26%; top: 10%; scale: .58; background-position-x: 33.333%; animation-delay: -10s; }
+.garden-petals i:nth-child(3) { left: 39%; top: 26%; scale: .72; background-position-x: right; animation-delay: -4s; }
+.garden-petals i:nth-child(4) { left: 55%; top: 4%; scale: .75; animation-delay: -7s; }
+.garden-petals i:nth-child(5) { left: 67%; top: 18%; scale: .68; background-position-x: 66.667%; animation-delay: -3s; }
+.garden-petals i:nth-child(6) { left: 82%; top: 9%; scale: .9; background-position-x: 33.333%; animation-delay: -13s; }
+.garden-petals i:nth-child(7) { left: 96%; top: 12%; scale: .62; background-position-x: right; animation-delay: -8s; }
+@keyframes red-garden-drift {
+  0% { opacity: 0; transform: translate(83px,-39px) rotate(25deg); }
+  18% { opacity: .95; }
+  45% { transform: translate(-5px,19px) rotate(-117deg); }
+  72% { opacity: .65; transform: translate(-71px,33px) rotate(-38deg); }
+  100% { opacity: 0; transform: translate(-130px,71px) rotate(-206deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .garden-petals { display: none; }
+  .garden-wind i::before { transition: none; }
+}
+.home-zone[data-garden] [data-canvas-widget-id="home:core.launcher"] {
+  bottom: var(--garden-foot);
+  height: var(--garden-deck);
+  left: var(--garden-pad);
+  right: var(--garden-pad);
+}
+.home-zone[data-garden] .home-widget-slot > .launcher-dock {
+  background: var(--garden-dock);
+  box-shadow: var(--shadow-md), inset 0 1px #ffffff04;
+  border: 1px solid var(--border);
+  gap: 4px;
+  border-radius: 17px;
+  padding: 8px;
+}
+.home-zone[data-garden] .launcher-dock .launcher-button {
+  background: transparent;
+  color: var(--garden-light);
+  border-radius: 12px;
+  grid-template-rows: 46px auto;
+  gap: 10px;
+  font-size: 15px;
+}
+.home-zone[data-garden] .launcher-button .provider-icon { --provider-icon-art-size: 45px; width: 46px; height: 46px; }
+.home-zone[data-garden] .launcher-button .ui-icon { width: 41px; height: 41px; }
+.home-zone[data-garden] .launcher-button > span:last-child:not(.provider-icon) { font: 650 16px/1.26 var(--font-sans); }
+.home-zone[data-garden] .launcher-button:is(:hover, :focus-visible) { background: var(--garden-hover); color: var(--text); }
+.app[data-app-skin|="red-garden"] :is(.home-zone, .launch-dialog) .provider-icon img {
+  filter: grayscale(1) sepia(.33) hue-rotate(300deg) saturate(1.75);
+}
+.app[data-app-skin|="red-garden"] :is(.home-zone, .launch-dialog) :is(.provider-icon--codex, .provider-icon--freehand) img {
+  filter: grayscale(1) sepia(.89) hue-rotate(295deg) saturate(2.85);
+}
+.app[data-app-skin|="red-garden"] .home-zone button:is(:hover, :focus-visible) .provider-icon img { filter: none; }
+
+/* The stock 16 by 12 layout keeps the media picker. The Personal layout has
+   no media widget. Extra space is given back to the list when roses are off. */
+.home-zone[data-garden="standard"] {
+  --garden-list-height: 34.6%;
+  --garden-deck: 14.5%;
+  --garden-foot: 6%;
+}
+.home-zone[data-garden="standard"] [data-canvas-widget-id="home:core.sessions"] { width: 34%; }
+.home-zone[data-garden="standard"] [data-canvas-widget-id="home:core.media"] { top: 11%; left: 46%; width: 13.8%; height: 20%; }
+.home-zone[data-garden="standard"] [data-canvas-widget-id="home:core.clock"],
+.home-zone[data-garden="standard"] [data-canvas-widget-id="home:core.limits"] { left: 25.4%; width: 18.5%; }
+.home-zone[data-garden="standard"] .garden-bed { bottom: 11%; }
+.home-zone[data-garden="standard"] .garden-toggle { bottom: 1.15%; }
+.home-zone[data-garden][data-garden-flowers="false"] { --garden-list-height: 60%; --garden-body-height: 58%; }
+.home-zone[data-garden][data-garden-flowers="false"] [data-canvas-widget-id="home:core.clock"] { top: 21%; }
+.home-zone[data-garden][data-garden-flowers="false"] [data-canvas-widget-id="home:core.limits"] { top: 42%; height: 26%; }
+.home-zone[data-garden][data-garden-dashboard="true"] .garden-compass { width: 12%; left: 2%; }
+.home-zone[data-garden][data-garden-dashboard="true"] [data-canvas-widget-id="home:core.clock"] {
+  top: 9%; left: 15%; width: 35%; height: 23%;
+}
+.home-zone[data-garden="standard"][data-garden-dashboard="true"] [data-canvas-widget-id="home:core.clock"] {
+  width: 29%;
+}
+.home-zone[data-garden][data-garden-dashboard="true"] [data-canvas-widget-id="home:core.limits"] {
+  top: 33%; left: 15%; width: 29%; height: 12%;
+}
+.home-zone[data-garden][data-garden-dashboard="true"] .clock-tile { background-color: var(--surface); }
+.app[data-app-skin|="red-garden"] .home-zone:not([data-garden]) .clock-tile:not(.clock-tile--wallpaper) {
+  background-color: var(--home-clock);
+  color: var(--text);
+}
+
+/* Native controls and artwork have independent contrast in daylight. */
+.app[data-app-skin="red-garden-light"] .garden-compass { filter: brightness(.64) saturate(1.08); }
+.app[data-app-skin="red-garden-light"] .garden-compass:hover:enabled { filter: brightness(.71); }
+.app[data-app-skin="red-garden-light"] .garden-bed::before,
+.app[data-app-skin="red-garden-light"] .garden-sprout i {
+  opacity: .83;
+  filter: saturate(.97) brightness(1.12) contrast(.86);
+}
+.app[data-app-skin="red-garden-light"] .garden-wind[aria-pressed="false"] i { background: #bf9da7; }
+.app[data-app-skin="red-garden-light"] .garden-quota__bar i {
+  background: linear-gradient(90deg, #a1264b 0 12.5%, #b9375f 12.5% 25%, #c4486d 25% 37.5%,
+    #d45879 37.5% 50%, #db6985 50% 62.5%, #e17b90 62.5% 75%, #e28d9e 75% 87.5%, #ec9ea9 87.5%);
+}
+.app[data-app-skin="red-garden-light"] .canvas-minimap__entity { --minimap-entity-color: #a64b68; }
+.app[data-app-skin="red-garden-light"] :is(.canvas-minimap__viewport, .canvas-minimap__viewport-edge) {
+  border-color: var(--garden-light);
+  box-shadow: 0 0 0 1px #fffa;
+}
+.app[data-app-skin="red-garden-light"] .terminal-card[data-border-skin="classic"]:not([data-custom-border-skin]) .terminal-card__actions button {
+  color: var(--garden-light);
+  background: #fff9f9b5;
+}
+.app[data-app-skin="red-garden-light"] .terminal-card[data-border-skin="classic"]:not([data-custom-border-skin]) .terminal-card__actions button:hover {
+  background: var(--garden-hover);
+}
+.app[data-app-skin="red-garden-light"] .home-zone .usage-row[aria-current="true"] { background: #ffe7eb; }
+.app[data-app-skin="red-garden-light"] .home-zone .usage-row[aria-current="true"]:hover { background: #f9dbe1; }
+
+/* Each plant has a fixed root, three independent leaf joints and a crown.
+   The four rows of each stalk sprite share the same local coordinates. */
+.garden-sprout { display: none; }
+.workspace[data-garden-flowers] .workspace__windows .garden-sprout {
+  display: block;
+  position: absolute;
+  z-index: -2;
+  top: 0;
+  left: 0;
+  height: 0;
+  pointer-events: none;
+  user-select: none;
+}
+.garden-sprout i {
+  position: absolute;
+  transform-origin: var(--root) 100%;
+  mask-image: linear-gradient(black 80%, transparent 100%);
+  --petals: url("../assets/red-garden/petal-stages.webp");
+  --frames: 19;
+  --steps: 18;
+}
+.garden-sprout i:is([data-edge="top"], [data-edge="bottom"]) {
+  mask-image: none;
+}
+.garden-sprout i[data-edge="inner"] {
+  /* Mirror the plant around its centre while its growth pivots on the root. */
+  translate: calc(100% - var(--root) - var(--root)) 0;
+}
+.garden-sprout [data-rose="rose"] {
+  --stem: url("../assets/red-garden/rose.webp");
+  --grown: url("../assets/red-garden/rose-grown.webp");
+  --root: 84%;
+  --low: 77% 90%;
+  --middle: 70% 77%;
+  --high: 64% 65%;
+  --tip-x: 53.02%;
+  --tip-y: 35.37%;
+  --tilt: -16deg;
+  --width: 93.64%;
+  --height: 50.64%;
+}
+.garden-sprout [data-rose="cup"] {
+  --stem: url("../assets/red-garden/cup.webp");
+  --grown: url("../assets/red-garden/cup-grown.webp");
+  --root: 81%;
+  --low: 91% 90%;
+  --middle: 87% 78%;
+  --high: 72% 67%;
+  --tip-x: 42.04%;
+  --tip-y: 39.92%;
+  --tilt: 15deg;
+  --width: 93.03%;
+  --height: 47.82%;
+  --steps: 17;
+}
+.garden-sprout [data-rose="bud"] {
+  --stem: url("../assets/red-garden/bud.webp");
+  --grown: url("../assets/red-garden/bud-grown.webp");
+  --root: 93%;
+  --low: 98% 90%;
+  --middle: 93% 73%;
+  --high: 78% 57%;
+  --tip-x: 58.18%;
+  --tip-y: 35.43%;
+  --tilt: -21deg;
+  --width: 90.32%;
+  --height: 47.48%;
+  --steps: 5;
+}
+.garden-sprout [data-rose="bloom"] {
+  --stem: url("../assets/red-garden/bloom.webp");
+  --grown: url("../assets/red-garden/bloom-grown.webp");
+  --root: 36%;
+  --low: 46% 87%;
+  --middle: 52% 75%;
+  --high: 52% 65%;
+  --tip-x: 47.12%;
+  --tip-y: 37.81%;
+  --tilt: 7deg;
+  --width: 101.54%;
+  --height: 51.22%;
+  --petals: url("../assets/red-garden/bloom-stages.webp");
+  --frames: 17;
+  --steps: 16;
+}
+.garden-sprout i::before, .garden-sprout b {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--stem) 0 0 / 100% 400% no-repeat;
+}
+.garden-sprout b:nth-child(1) { background-position-y: 33.33333%; transform-origin: var(--low); --unroll: .13; }
+.garden-sprout b:nth-child(2) { background-position-y: 66.66667%; transform-origin: var(--middle); --unroll: .25; }
+.garden-sprout b:nth-child(3) { background-position-y: 100%; transform-origin: var(--high); --unroll: .37; }
+.garden-sprout i[data-grown]::before {
+  inset: -20% -25% 0;
+  background: var(--grown) center / 100% 100% no-repeat;
+}
+.garden-sprout i:not([data-grown])::after {
+  content: "";
+  position: absolute;
+  width: var(--width);
+  height: var(--height);
+  left: var(--tip-x);
+  top: var(--tip-y);
+  translate: -50% -74.4%;
+  transform-origin: 50% 74.4%;
+  rotate: var(--tilt);
+  background: var(--petals) 0 0 / calc(var(--frames) * 100%) 100% no-repeat;
+  background-position-x: calc(100% * var(--steps) / (var(--frames) - 1));
+}
+.garden-sprout [data-rose="cup"]::after { scale: -1 1; }
+
+.garden-vine {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  user-select: none;
+  transform-origin: 0 0;
+}
+.garden-vine svg { position: absolute; inset: 0; overflow: visible; }
+.garden-vine__stem {
+  stroke: #b42843;
+  stroke-width: 1.55;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+}
+.garden-vine__leaves {
+  position: absolute;
+  aspect-ratio: 254 / 140;
+  translate: -50% -80%;
+  transform-origin: 50% 80%;
+  background: url("../assets/red-garden/vine-leaves.svg") center / contain no-repeat;
+}
+.garden-vine i {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  translate: -50% -74.4%;
+  transform-origin: 50% 74.4%;
+  background: url("../assets/red-garden/petal-stages.webp") 100% 0 / 1900% 100% no-repeat;
+}
+.app[data-app-skin="red-garden-light"] .garden-vine { opacity: .8; }
+
+/* A second, offset row echoes the number of open cards on Home itself. */
+.workspace[data-garden-level="1"] { --garden-density: .12; }
+.workspace[data-garden-level="2"] { --garden-density: .21; }
+.workspace[data-garden-level="3"] { --garden-density: .31; }
+.workspace[data-garden-level="4"] { --garden-density: .41; }
+.workspace[data-garden-level="5"] { --garden-density: .51; }
+.garden-bed { isolation: isolate; }
+.workspace[data-garden-level] .garden-bed::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -2% -18% 0 -7%;
+  scale: -1 1;
+  opacity: var(--garden-density);
+  background: url("../assets/red-garden/garden.webp") 44% top / 71% auto repeat-x;
+  mask-image: linear-gradient(black 60%, transparent 96%);
+  transform-origin: center bottom;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspace[data-garden-flowers="grow"] .garden-sprout i:not([data-grown]) {
+    animation: garden-grow var(--duration) linear var(--delay) backwards;
+  }
+  .workspace[data-garden-flowers="grow"] .garden-sprout b {
+    animation: garden-leaf calc(.29 * var(--duration)) ease-out
+      calc(var(--delay) + var(--unroll) * var(--duration)) backwards;
+  }
+  .workspace[data-garden-flowers="grow"] .garden-sprout i:not([data-grown])::after {
+    animation:
+      garden-bud calc(.6 * var(--duration)) ease-out calc(var(--delay) + .4 * var(--duration)) backwards,
+      garden-open calc(.46 * var(--duration)) steps(var(--steps)) calc(var(--delay) + .54 * var(--duration)) backwards;
+  }
+  /* One completion per new batch. Its clock pauses with the actual plants. */
+  .workspace[data-garden-flowers="grow"] .garden-cycle {
+    position: absolute;
+    animation: garden-settle 7.1s linear;
+  }
+  .workspace[data-garden-flowers="grow"] .garden-vine:not([data-grown]) .garden-vine__stem {
+    animation: garden-weave 4.1s ease-in-out .35s backwards;
+  }
+  .workspace[data-garden-flowers="grow"] .garden-vine:not([data-grown]) .garden-vine__leaves {
+    animation: garden-leaf 1.4s ease-out 1.98s backwards;
+  }
+  .workspace[data-garden-flowers="grow"] .garden-vine:not([data-grown]) i {
+    animation: garden-bud 2.45s ease-out 3.45s backwards, garden-open 1.9s steps(18) 4s backwards;
+  }
+  .workspace[data-garden-flowers="grow"] .garden-bed::after {
+    animation: garden-thicken 5s ease-out backwards;
+    transition: opacity 4s ease;
+  }
+}
+/* Let the compositor move a still garden, preserving the growth phase. */
+.workspace:is(.workspace--panning, .workspace--wheel-panning, .workspace--zooming, [data-garden-compact]) {
+  & .garden-sprout :is(i, b, .garden-cycle),
+  & .garden-sprout i::after,
+  & .garden-vine :is(.garden-vine__stem, .garden-vine__leaves, i),
+  & .garden-petals i,
+  & .garden-bed::after {
+    animation-play-state: paused !important;
+  }
+}
+@keyframes garden-settle { from { opacity: 0; } to { opacity: 0; } }
+@keyframes garden-grow {
+  0% { opacity: 0; transform: scale(.06,.018) rotate(-8deg); }
+  8% { opacity: 1; transform: scale(.16,.09) rotate(-6deg); }
+  28% { transform: scale(.38,.41) rotate(-2deg); }
+  51% { transform: scale(.73,.79) rotate(2deg); }
+  76% { transform: scale(.96,.97) rotate(-.6deg); }
+  100% { transform: none; }
+}
+@keyframes garden-leaf {
+  from { opacity: 0; transform: rotate(-31deg) scale(.02,.07); }
+  38% { opacity: 1; }
+  84% { transform: rotate(3deg) scale(.96,1); }
+  to { transform: none; }
+}
+@keyframes garden-bud {
+  from { opacity: 0; transform: rotate(-18deg) scale(.035); }
+  24% { opacity: 1; transform: rotate(-10deg) scale(.46,.59); }
+  70% { transform: rotate(2deg) scale(.91,.95); }
+  to { transform: none; }
+}
+@keyframes garden-open { from { background-position-x: 0%; } }
+@keyframes garden-weave { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes garden-thicken {
+  from { opacity: 0; transform: scaleY(.55); }
+  to { opacity: var(--garden-density); transform: none; }
+}

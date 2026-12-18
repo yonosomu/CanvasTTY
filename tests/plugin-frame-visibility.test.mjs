@@ -226,9 +226,11 @@ test("the card suspends its frame while HOME editing, zoomed to a summary, off-s
   });
   const render = (overrides) => {
     const tree = __render(PluginCanvasCard, props(overrides));
+    const article = findElement(tree, element => element.type === "article" && element.props["data-canvas-widget-id"] === "plugin-canvas:p1");
+    assert.ok(article, "the plugin's article owns surface visibility");
     const frame = findElement(tree, (element) => element.props && "suspended" in element.props && "canvasInstanceId" in element.props);
     assert.ok(frame, "the card renders a PluginFrame");
-    return { suspended: frame.props.suspended, lifecycle: tree.props["data-surface-lifecycle"] };
+    return { suspended: frame.props.suspended, lifecycle: article.props["data-surface-lifecycle"] };
   };
 
   __reset();

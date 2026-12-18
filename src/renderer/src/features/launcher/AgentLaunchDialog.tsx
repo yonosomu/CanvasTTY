@@ -6,10 +6,12 @@ import type {
   HermesProfileSummary,
   LaunchProfileId,
   LaunchRole,
+  LocalTool,
   PluginLaunchValues,
   ProviderId,
   SessionEnvironmentChoice
 } from "../../../../shared/contracts";
+import { DEEPSEEK_ACCESS, FREEHAND_EFFORTS, type DeepSeekAccess, type FreeHandEffort, type LocalToolLaunch } from "../../../../shared/localTools";
 import type { DuoSharedFolder } from "../../../../shared/canvasDuo";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { UiIcon } from "../../components/UiIcon";
@@ -26,6 +28,25 @@ import {
 } from "../../../../shared/autoMode";
 import { PROFILE_LABELS, profileNoteKey } from "../../lib/launchProfiles";
 import { historyPathIdentity, projectEnvironmentKey, projectFolderName, projectHistoryKey } from "../../../../shared/projectHistory";
+
+const effortLabels: Record<FreeHandEffort, readonly [string, string]> = {
+  default: ["Авто", "Auto"], none: ["Выкл.", "Off"], low: ["Низкая", "Low"],
+  medium: ["Средняя", "Medium"], high: ["Высокая", "High"], xhigh: ["Ультра", "XHigh"], max: ["Макс.", "Max"]
+};
+
+const accessLabels: Record<DeepSeekAccess, readonly [string, string]> = {
+  default: ["Как в TUI", "TUI default"],
+  "read-only": ["Только чтение", "Read only"],
+  "workspace-write": ["Правки в проекте", "Edit project"]
+};
+
+function reasoningNote(tool: LocalTool, effort: FreeHandEffort, ru: boolean): string {
+  if (effort === "default") return ru ? `Глубину рассуждения задаёт ${tool.name}.` : `Uses the default reasoning effort for ${tool.name}.`;
+  if (effort === "none") return ru ? "Рассуждение отключено." : "Reasoning is off.";
+  if (!ru) return `Reasoning effort is ${effortLabels[effort][1].toLowerCase()}.`;
+  const label = effort === "max" ? "максимальная" : effortLabels[effort][0].toLowerCase();
+  return `Глубина рассуждения — ${label}.`;
+}
 
 /** The mode the launcher starts in for this CLI: the person's default, else the next one the CLI has. */
 export function initialProfile(provider: ProviderId, settings: AppSettings, platform: string): LaunchProfileId {
@@ -79,7 +100,7 @@ function filterAndSortDirs(entries: readonly FileEntry[]): FileEntry[] {
 
 interface AgentLaunchDialogProps {
   /** "terminal" opens it in Duo mode (showing host directories) or while a plugin environment applies. */
-  provider: ProviderId | null;
+  provider: ProviderId | LocalTool | null;
   settings: AppSettings;
   projectsAvailable?: boolean;
   /** When set (Duo mode), shows and restricts directory selection strictly to the host's session folders. */
@@ -93,7 +114,7 @@ interface AgentLaunchDialogProps {
   /** Persists `agentControlEnabled: true`; only ever called from the explicit button. */
   onEnableAgentControl(): Promise<void>;
   onLaunch(
-    provider: ProviderId,
+    provider: ProviderId | LocalToolLaunch,
     profile: LaunchProfileId,
     cwd: string,
     hermesProfile: string | null,
@@ -104,7 +125,7 @@ interface AgentLaunchDialogProps {
 }
 
 export function AgentLaunchDialog({
-  provider,
+  provider: selection,
   settings,
   projectsAvailable = true,
   hostFolders,
@@ -115,6 +136,11 @@ export function AgentLaunchDialog({
   onEnableAgentControl,
   onLaunch
 }: AgentLaunchDialogProps): React.JSX.Element | null {
+  const tool = typeof selection === "object" ? selection : null;
+  const provider = typeof selection === "string" ? selection : selection && "terminal";
+  const [resume, setResume] = useState(false);
+  const [effort, setEffort] = useState<FreeHandEffort>("default");
+  const [access, setAccess] = useState<DeepSeekAccess>("default");
   const platform = window.canvasTTY?.window?.platform ?? "";
   const isDuoScoped = hostFolders !== undefined;
   const defaultCwd = isDuoScoped ? (hostFolders[0]?.path ?? "") : settings.lastDirectory;
@@ -136,6 +162,7 @@ export function AgentLaunchDialog({
   const profileListId = useId();
   const [confirmDanger, setConfirmDanger] = useState(false);
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [recentOpen, setRecentOpen] = useState(false);
   const dialogRef = useRef<HTMLElement>(null);
@@ -172,6 +199,10 @@ export function AgentLaunchDialog({
     const initialRoot = isDuoScoped ? (hostFolders[0]?.path ?? "") : "";
     const initialPath = isDuoScoped ? initialRoot : settings.lastDirectory;
     setProfile(initialProfile(provider, settings, platform));
+    setResume(false);
+    setEffort("default");
+    setAccess("default");
+    setEnvironment(null);
     setRole("agent");
     setSelectedRootPath(initialRoot);
     setBrowsePath(initialPath);
@@ -184,7 +215,7 @@ export function AgentLaunchDialog({
     setRecentOpen(false);
     setError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [provider]);
+  }, [provider, tool?.id]);
 
   useEffect(() => {
     let active = true;
@@ -330,6 +361,11 @@ export function AgentLaunchDialog({
 
   const isTerminal = provider === "terminal";
   const profiles = isTerminal ? [] : availableProfiles(provider, isolationAvailable(settings, platform));
+  const efforts = tool?.id === "freehand" ? FREEHAND_EFFORTS : [];
+  const accessModes = tool?.id === "deepseek" ? DEEPSEEK_ACCESS : [];
+  const choiceCount = efforts.length || accessModes.length || profiles.length;
+  const launchLabel = tool ? (ru ? `Запустить ${tool.name}` : `Start ${tool.name}`)
+    : isTerminal ? t(locale, "launchTerminal") : `${t(locale, "launchAgent")}: ${PROVIDERS[provider].label}`;
   const acknowledged = isTerminal || settings.acknowledgedDangerousProfiles.includes(provider);
   const dangerKey = PROVIDERS[provider].dangerKey ?? "confirmLaunch";
   const profileOptions = hermesProfiles ?? [];
@@ -482,24 +518,36 @@ export function AgentLaunchDialog({
 
   const submit = async (): Promise<void> => {
     if (endpointMissing || hostFolderMissing) return;
+    if (busy || submitting.current) return;
     if (profile === "yolo" && !acknowledged && !confirmDanger) {
       setConfirmDanger(true);
       return;
     }
 
+    // A second click can arrive before React disables the launch button.
+    submitting.current = true;
     setBusy(true);
     setError(null);
     try {
-      if (profile === "yolo" && !acknowledged && !isTerminal) await onAcknowledge(provider);
-      await onLaunch(provider, profile, cwd, provider === "hermes" ? hermesProfile || null : null, role,
-        Object.keys(launchOptions).length > 0 ? launchOptions : undefined,
-        environment ?? undefined);
+      if (tool) {
+        const options: LocalToolLaunch = tool.id === "freehand"
+          ? { id: tool.id, resume, effort }
+          : { id: tool.id, resume, access };
+        await onLaunch(options, "normal", cwd, null, "agent");
+      } else {
+        if (profile === "yolo" && !acknowledged && !isTerminal) await onAcknowledge(provider);
+        await onLaunch(provider, profile, cwd, provider === "hermes" ? hermesProfile || null : null, role,
+          Object.keys(launchOptions).length > 0 ? launchOptions : undefined,
+          environment ?? undefined);
+      }
       onClose();
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : "";
+      const message = reason instanceof Error
+        ? reason.message.replace(/^Error invoking remote method 'local-tools:start': (?:Error: )?/u, "") : "";
       setError(message.includes("Project folder does not exist:")
         ? `${t(locale, "projectDirectoryUnavailable")} ${cwd}` : message || t(locale, "launchFailed"));
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   };
@@ -508,13 +556,16 @@ export function AgentLaunchDialog({
     <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose();
     }}>
-      <section ref={dialogRef} className="launch-dialog" role="dialog" aria-modal="true" aria-label={isTerminal ? t(locale, "launchTerminal") : `${t(locale, "launchAgent")}: ${PROVIDERS[provider].label}`}>
-        <div className="launch-dialog__toolbar">
+      <section ref={dialogRef} className="launch-dialog" role="dialog" aria-modal="true" aria-label={launchLabel}>
+        <div className="launch-dialog__toolbar"
+          data-provider-label={tool?.name ?? (isTerminal ? t(locale, "terminal") : PROVIDERS[provider].label)}>
           <button className="launch-dialog__close" type="button" onClick={onClose} aria-label={t(locale, "close")}><UiIcon name="close" size={18} /></button>
         </div>
 
         <div className="launch-dialog__top">
-          <div className="launch-dialog__provider"><ProviderIcon provider={provider} size="large" /></div>
+          <div className="launch-dialog__provider" title={tool?.name}>
+            <ProviderIcon provider={tool?.id ?? provider} size="large" />
+          </div>
           {isDuoScoped ? (
             <div className="folder-field folder-field--host">
               <button
@@ -833,7 +884,25 @@ export function AgentLaunchDialog({
           <button className={role === "orchestrator" ? "profile-button profile-button--active" : "profile-button"} type="button" aria-pressed={role === "orchestrator"} onClick={() => setRole("orchestrator")}>{t(locale, "roleOrchestrator")}</button>
         </div>}
 
-        <div className="profile-row" style={{ gridTemplateColumns: profiles.length ? `repeat(${profiles.length}, minmax(min-content, 1fr)) 64px` : "1fr" }}>
+        {tool && <div className="role-row" role="group" aria-label={ru ? "Сессия" : "Session"}>
+          <button className={resume ? "profile-button" : "profile-button profile-button--active"} type="button"
+            aria-pressed={!resume} onClick={() => setResume(false)}>{ru ? "Новая сессия" : "New session"}</button>
+          <button className={resume ? "profile-button profile-button--active" : "profile-button"} type="button"
+            aria-pressed={resume} onClick={() => setResume(true)}>{ru ? "Продолжить последнюю" : "Continue last session"}</button>
+        </div>}
+
+        <div className={tool ? "profile-row profile-row--cli" : "profile-row"}
+          style={{ gridTemplateColumns: choiceCount ? `repeat(${choiceCount}, minmax(${tool ? "0" : "min-content"}, 1fr)) 64px` : "1fr" }}>
+          {efforts.map(level => (
+            <button type="button" key={level} aria-pressed={effort === level}
+              className={effort === level ? "profile-button profile-button--active" : "profile-button"}
+              onClick={() => setEffort(level)}>{effortLabels[level][ru ? 0 : 1]}</button>
+          ))}
+          {accessModes.map(mode => (
+            <button type="button" key={mode} aria-pressed={access === mode}
+              className={access === mode ? "profile-button profile-button--active" : "profile-button"}
+              onClick={() => setAccess(mode)}>{accessLabels[mode][ru ? 0 : 1]}</button>
+          ))}
           {profiles.map((mode) => (
             <button key={mode} className={profile === mode ? "profile-button profile-button--active" : "profile-button"} type="button"
               title={mode === "ask" ? t(locale, "askNote") : undefined}
@@ -842,7 +911,8 @@ export function AgentLaunchDialog({
                 setConfirmDanger(false);
               }}>{t(locale, PROFILE_LABELS[mode])}</button>
           ))}
-          <button className="launch-submit" type="button" disabled={busy || endpointMissing || hostFolderMissing} onClick={() => void submit()}>
+          <button className="launch-submit" type="button" aria-label={launchLabel} title={launchLabel}
+            disabled={busy || endpointMissing || hostFolderMissing} onClick={() => void submit()}>
             {busy ? <span className="launch-submit__busy" /> : <UiIcon name="arrow" size={38} />}
           </button>
         </div>
@@ -864,7 +934,18 @@ export function AgentLaunchDialog({
           </div>
         )}
 
-        {!isDuoScoped && <LaunchOptionsSection provider={provider} locale={locale} onChange={changeLaunchOptions} onEnvironmentChange={changeEnvironment} />}
+        {tool && <div className="role-note">
+          <span>{tool.id === "freehand" && reasoningNote(tool, effort, ru)} {ru
+            ? (resume ? "В выбранной папке продолжится последняя сессия" : "На холсте откроется новая сессия")
+            : (resume ? "Continue the last session in this folder" : "Start a new session on the canvas")}
+            {tool.id === "deepseek" && (ru ? " в dsh-TUI" : " in dsh-TUI")}.</span>
+          <span>{tool.id === "freehand"
+            ? (ru ? "FreeHand выполняет команды с твоими правами без запроса подтверждения. Выбранная папка не ограничивает доступ к файлам."
+              : "FreeHand runs commands with your permissions without confirmation. The selected folder does not restrict file access.")
+            : (ru ? "В терминале /effort меняет глубину рассуждения, /model выбирает модель, /resume открывает историю сессий."
+              : "In the terminal, /effort sets reasoning, /model selects the model and /resume opens session history.")}</span>
+        </div>}
+        {!isDuoScoped && !tool && <LaunchOptionsSection provider={provider} locale={locale} onChange={changeLaunchOptions} onEnvironmentChange={changeEnvironment} />}
 
         {!isTerminal && profile !== "yolo" && profileNoteKey(provider, profile) && (
           <div className="role-note">

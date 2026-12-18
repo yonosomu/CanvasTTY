@@ -5,7 +5,7 @@ import {
 } from "../../../../shared/canvasNavigation.ts";
 import {
   isFocusedCanvasWidgetTarget,
-  isPriorityLocalCanvasWheelTarget
+  priorityLocalCanvasWheelTarget
 } from "./canvasWidgetFocus.ts";
 
 export interface CanvasWheelRoutingInput {
@@ -13,6 +13,7 @@ export interface CanvasWheelRoutingInput {
   captureMode: CanvasWheelCaptureMode;
   wheelOverrideActive: boolean;
   navigationOverrideActive: boolean;
+  canvasPanActive: boolean;
   getBounds(): Pick<DOMRect, "width" | "height">;
   applyCanvasWheel(input: {
     clientX: number;
@@ -24,15 +25,25 @@ export interface CanvasWheelRoutingInput {
   }): void;
 }
 
+/** A Home list may start a vertical scroll, but must never take over a moving canvas. */
+function ownsLocalWheel(owner: HTMLElement, event: WheelEvent, canvasPanActive: boolean): boolean {
+  const list = owner.dataset.canvasWheelList;
+  if (list === undefined) return true;
+  return list === "vertical" && !canvasPanActive && !event.ctrlKey && !event.metaKey
+    && Math.abs(event.deltaY) > Math.abs(event.deltaX)
+    && owner.scrollHeight > owner.clientHeight;
+}
+
 /** Route a native wheel event and report whether canvas navigation claimed it. */
 export function routeCanvasWheelEvent(event: WheelEvent, input: CanvasWheelRoutingInput): boolean {
-  const priorityLocalOwner = isPriorityLocalCanvasWheelTarget(event.target);
+  const priorityLocalOwner = priorityLocalCanvasWheelTarget(event.target);
   const browserFreezeOwned = !priorityLocalOwner
     && event.target instanceof Element
     && event.target.closest('[data-browser-canvas-wheel-owner="canvas"]') !== null;
   const ownedByCanvas = browserFreezeOwned || shouldCanvasOwnWheel({
     overFocusedWidget: priorityLocalOwner
-      || isFocusedCanvasWidgetTarget(event.target, input.focusedWidgetId),
+      ? ownsLocalWheel(priorityLocalOwner, event, input.canvasPanActive)
+      : isFocusedCanvasWidgetTarget(event.target, input.focusedWidgetId),
     captureMode: input.captureMode,
     wheelOverrideActive: input.wheelOverrideActive,
     navigationOverrideActive: input.navigationOverrideActive

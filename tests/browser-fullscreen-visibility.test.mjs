@@ -3,6 +3,17 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const source = await readFile(new URL("../src/renderer/src/features/workspace/WorkspaceCanvas.tsx", import.meta.url), "utf8");
+test("the fullscreen Duo launcher shares the canvas corner stack with the shortcut panel", async () => {
+  const app = await readFile(new URL("../src/renderer/src/App.tsx", import.meta.url), "utf8");
+  const duo = await readFile(new URL("../src/renderer/src/features/duo/CanvasDuo.tsx", import.meta.url), "utf8");
+  const css = await readFile(new URL("../src/renderer/src/styles/app.css", import.meta.url), "utf8");
+  assert.match(app, /const duoLaunchSlot = fullscreenHud\s*\? workspaceHud\?\.root\.querySelector.*data-hud-placement="bottom-right"/);
+  assert.match(app, /<CanvasDuo\b[^>]*launchSlot=\{duoLaunchSlot\}/);
+  assert.match(duo, /fullscreenHud \? <CanvasHudPanel id="duo-launch" placement=\{launchSlot\}/);
+  assert.match(css, /\.canvas-overlay-slot \{[^}]*display: flex;[^}]*gap: [1-9]/);
+  assert.match(css, /\.canvas-overlay-slot--bottom-right \{[^}]*flex-direction: column-reverse/);
+});
+
 const cardStart = source.indexOf("<BrowserCard");
 assert.ok(cardStart >= 0);
 const visible = source.slice(cardStart, source.indexOf("/>", cardStart)).match(/\bvisible=\{([^}]+)\}/)?.[1];

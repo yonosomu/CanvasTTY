@@ -178,6 +178,146 @@ function mountMockSurface(t, term, optOverrides = {}, surfaceOverrides = {}) {
   return surface;
 }
 
+function virtualSurface(t, term) {
+  const renders = [], replies = [], timers = new Map(), frames = new Map();
+  let next = 0, releases = 0;
+  const before = { requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame };
+  const surface = mountMockSurface(t, term, {
+    onData(data, reply) { replies.push([data, reply]); },
+    onResize() { assert.fail("painting must not resize the PTY"); }
+  }, {
+    hub: {
+      render(_canvas, _atlas, { frame }) { renders.push(frame.rowList.map(row => row.plainText.trimEnd())); },
+      releaseCanvas() { releases++; }
+    },
+    atlas: { generation: 1 },
+    scheduleRender: GhosttyTerminalSurface.prototype.scheduleRender
+  });
+  const register = (group, callback) => { group.set(++next, callback); return next; };
+  globalThis.requestAnimationFrame = callback => register(frames, callback);
+  globalThis.cancelAnimationFrame = id => frames.delete(id);
+  window.setTimeout = callback => register(timers, callback);
+  window.clearTimeout = id => timers.delete(id);
+  t.after(() => {
+    for (const [name, value] of Object.entries(before)) {
+      if (value === undefined) delete globalThis[name];
+      else globalThis[name] = value;
+    }
+  });
+  const flush = (group = frames) => {
+    for (const [id, callback] of [...group]) if (group.delete(id)) callback();
+  };
+  return { surface, renders, replies, timers, frames, flush, releases: () => releases };
+}
+
+test("a distant Ghostty releases its image, keeps selection, search and scrolling, then repaints once", async t => {
+  const term = await engine(t, 30, 4);
+  const { surface, frames, renders, releases, flush } = virtualSurface(t, term);
+  surface.write("first\r\nsecond\r\nthird\r\nfourth\r\nfifth");
+  term.scrollViewportTop();
+  flush();
+  assert.equal(term.setSelectionByViewport(0, 0, 4, 0), true);
+  assert.equal(surface.getSelection(), "first");
+  const offset = term.getScrollbar().offset;
+  surface.write("!");
+  assert.equal(frames.size, 1);
+  surface.setLive(false, true);
+  surface.setLive(false, true);
+  assert.equal(frames.size, 0);
+  assert.equal(releases(), 1);
+  assert.equal(surface.canvas.width * surface.canvas.height, 0);
+  assert.equal(surface.lastFrame, null);
+  assert.equal(term.cachedRows.length, 0);
+  assert.equal(surface.getSelection(), "first");
+  surface.write("\r\nsixth");
+  assert.equal(frames.size, 0);
+  assert.equal(surface.getSelection(), "first");
+  surface.setLive(true);
+  surface.setLive(true);
+  assert.equal(frames.size, 1);
+  flush();
+  assert.ok(surface.canvas.width * surface.canvas.height > 0);
+  assert.equal(term.getScrollbar().offset, offset);
+  assert.equal(surface.getSelection(), "first");
+  assert.equal(renders.length, 2);
+  assert.equal(renders.at(-1)[0], "first");
+  surface.search("sixth", "next");
+  assert.equal(term.readSearchResults().total, 1);
+});
+
+test("distant Ghostty keeps parsing, acknowledging and answering an alternate-screen TUI beyond the replay ring", async t => {
+  const term = await engine(t, 30, 4);
+  const { surface, frames, renders, replies, flush } = virtualSurface(t, term);
+  surface.write("history");
+  flush();
+  surface.setLive(false);
+  surface.setLive(false, true); // also purge when zoom out or HOME editing already hid the card
+  assert.equal(surface.canvas.width, 0);
+  const confirmed = [];
+  ["\x1b[?1049h", "\r".repeat(250_001), "\x1b[2J\x1b[Hready\x1b[6n"].forEach((data, i) => {
+    surface.write(data, () => confirmed.push(i));
+  });
+  assert.deepEqual(confirmed, [0, 1, 2]);
+  assert.deepEqual(replies, [["\x1b[1;6R", true]]);
+  assert.equal(frames.size, 0);
+  assert.equal(term.isAlternateScreen(), true);
+  surface.setLive(true);
+  flush();
+  assert.equal(renders.at(-1)[0], "ready");
+  surface.write("\x1b[?1049l");
+  flush();
+  assert.equal(renders.at(-1)[0], "history");
+  assert.deepEqual(confirmed, [0, 1, 2]);
+});
+
+test("a DEC 2026 hold opened outside the viewport still has a safety deadline on return", async t => {
+  const term = await engine(t);
+  const { surface, renders, timers, flush } = virtualSurface(t, term);
+  surface.setLive(false, true);
+  surface.write("\x1b[?2026hwaiting");
+  assert.equal(timers.size, 0);
+  surface.setLive(true);
+  flush();
+  assert.equal(renders.length, 0);
+  assert.equal(timers.size, 1);
+  flush(timers);
+  flush();
+  assert.equal(renders.at(-1)[0], "waiting");
+  surface.write("\x1b[?2026l");
+  assert.equal(timers.size, 0);
+});
+
+test("CSI 3 J after a timed-out DEC 2026 hold cannot strand a parked canvas", async t => {
+  const term = await engine(t, 30, 4);
+  const { surface, timers, flush, renders } = virtualSurface(t, term);
+  surface.write("one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix");
+  term.scrollViewportTop();
+  flush();
+  surface.write("\x1b[?2026h");
+  flush(timers);
+  flush();
+  assert.equal(term.isSynchronizedOutput(), true);
+  assert.equal(term.isViewportActive(), false);
+  assert.equal(surface.isRedrawing, false, "the first deadline expired before parking");
+  surface.setLive(false, true);
+  surface.write("\x1b[3J\x1b[2J\x1b[Hresumed");
+  assert.equal(term.isSynchronizedOutput(), true, "the TUI never closed its hold");
+  assert.equal(surface.canvas.width, 0);
+  surface.setLive(true);
+  flush(timers);
+  flush();
+  assert.ok(surface.canvas.width > 0, "return must repaint even with no more output");
+  assert.equal(renders.at(-1)[0], "resumed");
+  assert.equal(surface.isRedrawing, false);
+  surface.write("\r\nstill live");
+  flush();
+  assert.equal(renders.at(-1)[1], "still live", "later output cannot wait on an expired timer");
+  surface.write("\x1b[?2026l");
+  surface.write("\x1b[?2026h");
+  assert.equal(surface.isRedrawing, true, "the next sync block gets its own deadline");
+  assert.equal(timers.size, 1);
+});
+
 test("native mouse click counts select a word and a line in both screen buffers", async (t) => {
   const term = await engine(t);
   const surface = mountMockSurface(t, term, {}, { clientToSurfacePx: () => ({ xCss: 60, yCss: 0, col: 6, row: 0 }) });

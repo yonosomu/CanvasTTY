@@ -26,6 +26,7 @@ import type {
   PluginLaunchValues,
   SessionEnvironmentChoice,
   LimitsSnapshot,
+  LocalTool,
   Point,
   PluginContribution,
   PluginGridSize,
@@ -42,6 +43,7 @@ import type {
   UpdateStatus,
   WindowState
 } from "../../shared/contracts";
+import { DEEPSEEK_CARD_SIZE, LOCAL_TOOL_NAMES, type LocalToolLaunch } from "../../shared/localTools";
 import {
   DEFAULT_BROWSER_OVERLAP_SNAPSHOT_FPS,
   DEFAULT_HOME_ACCENT_COLORS,
@@ -109,6 +111,7 @@ import {
   trackTerminalEditFocus
 } from "./lib/shortcuts";
 import { homeGridPixelSize, homeLayoutFitsGrid, placeHomeWidget } from "./features/home/homeLayout";
+import { gardenHomeCamera, redGardenLayout } from "./features/home/redGardenLayout";
 import { boundsInsideRegion, translateBounds } from "./features/workspace/canvasRegions";
 import { DEFAULT_SESSION_SIZE, findNearHomeSessionPosition } from "./features/workspace/sessionPlacement";
 import { useMaterials } from "./features/materials/useMaterials";
@@ -202,6 +205,8 @@ const FALLBACK_SETTINGS: AppSettings = {
   terminalSkinDetail: "detailed",
   terminalSkinAnimationEnabled: true,
   appSkin: "classic",
+  redGardenFlowers: true,
+  redGardenWind: true,
   snapToGrid: true,
   copyOnSelect: false,
   terminalEngine: "ghostty",
@@ -381,6 +386,8 @@ function contrastRatio(left: number, right: number): number {
   return (brightest + 0.05) / (darkest + 0.05);
 }
 
+type LaunchPreferences = Partial<Pick<AppSettings, "lastDirectory" | "lastHermesProfile">>;
+
 export function App(): React.JSX.Element {
   const [duoOpen, setDuoOpen] = useState(false);
   const [rawSettings, setSettings] = useState(FALLBACK_SETTINGS);
@@ -428,6 +435,9 @@ export function App(): React.JSX.Element {
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
   const pendingSessionPlacements = useRef<SessionBounds[]>([]);
+  const [pendingLaunchPreferences, setPendingLaunchPreferences] = useState<LaunchPreferences | null>(null);
+  const pendingLaunchPreferencesRef = useRef(pendingLaunchPreferences);
+  pendingLaunchPreferencesRef.current = pendingLaunchPreferences;
   const pendingSessionBoundsRef = useRef(new Map<string, { bounds: SessionBounds; expiresAt: number }>());
   const settingsSaveSequenceRef = useRef(0);
   const minFallbackSettingsSequenceRef = useRef(0);
@@ -515,7 +525,7 @@ export function App(): React.JSX.Element {
   const fileFolderPickers = useRef<Record<string, symbol>>({});
   const fileRuntimeSpecs = useRef(new Map<string,string>());
   const fileRuntimeWorkspace = useRef('');
-  const [launchProvider, setLaunchProvider] = useState<ProviderId | null>(null);
+  const [launchProvider, setLaunchProvider] = useState<ProviderId | LocalTool | null>(null);
   const [launchPosition, setLaunchPosition] = useState<Point | null>(null);
   const [hermesProfiles, setHermesProfiles] = useState<HermesProfileSummary[] | null>(null);
   useEffect(() => {
@@ -551,6 +561,10 @@ export function App(): React.JSX.Element {
     && hudCoverage.enabled === workspaceHud.enabled ? hudCoverage.rects : null;
   const [titlebarActions, setTitlebarActions] = useState<HTMLDivElement | null>(null);
   const [homeEditDraft, setHomeEditDraft] = useState<HomeEditDraft | null>(null);
+  const [designDisabled, setDesignDisabled] = useState(false);
+  const gardenPlacement = !designDisabled && redGardenLayout(
+    settings.appSkin, settings.homeGridSize, settings.homeLayout, Boolean(homeEditDraft), duoActive
+  ) ? settings.minimapPlacement : undefined;
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const sharedFocus = duoView.reply?.snapshot?.cards.some(card => card.id === activeSessionId) ? activeSessionId : null;
   useEffect(() => {
@@ -914,13 +928,14 @@ export function App(): React.JSX.Element {
     };
   }, [limitsRevision, surfacesMounted, homeLimitsActive, homeLimitProvidersKey]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const recenterHome = (): void => {
-      if (isHomeCamera.current) setCamera(homeCamera(settings.homeGridSize));
+      if (isHomeCamera.current) setCamera(homeCamera(homeEditDraft?.homeGridSize ?? settings.homeGridSize, gardenPlacement));
     };
+    recenterHome();
     window.addEventListener("resize", recenterHome);
     return () => window.removeEventListener("resize", recenterHome);
-  }, [settings.homeGridSize]);
+  }, [settings.homeGridSize, homeEditDraft?.homeGridSize, gardenPlacement, setCamera]);
 
   const runSequencedSettingsOp = useCallback(async <T,>(
     run: (apply: (updated: AppSettings) => void) => Promise<T>
@@ -958,6 +973,9 @@ export function App(): React.JSX.Element {
         if (fallback !== null) {
           setSettings(fallback);
         }
+        // A launch write may be the fallback behind another save. Keep its
+        // defaults until React can show the final confirmed snapshot.
+        if (pendingLaunchPreferencesRef.current) setPendingLaunchPreferences(null);
       }
     }
   }, []);
@@ -1051,7 +1069,7 @@ export function App(): React.JSX.Element {
   }, [runSequencedSettingsOp]);
 
   const createSession = useCallback(async (
-    provider: ProviderId,
+    launcher: ProviderId | LocalToolLaunch,
     profile: LaunchProfileId,
     cwd: string,
     requestedCenter?: Point,
@@ -1061,6 +1079,10 @@ export function App(): React.JSX.Element {
     initial?: { initialPrompt: string; initialImagePath: string },
     hermesProfile?: string | null
   ): Promise<SessionSnapshot> => {
+    const provider = typeof launcher === "string" ? launcher : "terminal";
+    if (typeof launcher !== "string" && (duoWorkspace.get().reply?.state.role ?? "idle") !== "idle") {
+      throw new Error("Local tools require a private canvas.");
+    }
     const currentSettings = settingsRef.current;
     if ((!duoWorkspace.get().reply?.state.fullCanvas || (duoWorkspace.get().reply?.state.documentSync && (duoWorkspace.get().reply?.state.role === "guest" || duoWorkspace.get().reply?.state.demo))) && duoWorkspace.get().reply?.state.role && duoWorkspace.get().reply?.state.role !== "idle") {
       const existing=duoWorkspace.get().reply?.snapshot?.cards ?? [];
@@ -1087,7 +1109,8 @@ export function App(): React.JSX.Element {
     }
     const pixelSkin = isPixelSkinThemeId(currentSettings.terminalBorderSkin)
       || isPixelSkinPackId(currentSettings.terminalBorderSkin);
-    const cardSize = pixelSkin ? PIXEL_SKIN_CARD_SIZE : DEFAULT_SESSION_SIZE;
+    const cardSize = pixelSkin ? PIXEL_SKIN_CARD_SIZE
+      : typeof launcher !== "string" && launcher.id === "deepseek" ? DEEPSEEK_CARD_SIZE : DEFAULT_SESSION_SIZE;
     const position = requestedCenter
       ? centeredWindowPosition(requestedCenter, cardSize)
       : findNearHomeSessionPosition(
@@ -1109,7 +1132,7 @@ export function App(): React.JSX.Element {
       : { position, size: cardSize };
     if (reservation) pendingSessionPlacements.current.push(reservation);
     try {
-      const session = await terminalApi.create({
+      const session = typeof launcher !== "string" ? await window.canvasTTY.localTools.start(launcher, cwd, position) : await terminalApi.create({
         provider, profile, cwd, position, role, ...(launchOptions ? { launchOptions } : {}),
         ...(environment ? { environment } : {}),
         ...(provider === "hermes" && hermesProfile ? { hermesProfile } : {}),
@@ -1120,14 +1143,33 @@ export function App(): React.JSX.Element {
       sessionsRef.current = upsertSnapshot(sessionsRef.current, sizedSession);
       setSessions((current) => upsertSnapshot(current, sizedSession));
       setActiveSessionId(session.id);
-      if (duoWorkspace.get().reply?.state.role !== "guest") {
-        await saveSettings({
-          lastDirectory: cwd,
-          ...(provider === "hermes" && hermesProfile ? { lastHermesProfile: hermesProfile } : {})
-        });
-      }
       isHomeCamera.current = false;
       setCamera(focusCamera(position, sizedSession.size));
+      if (duoWorkspace.get().reply?.state.role !== "guest") {
+        // Only launchers see the pending selection. A quick second launch should
+        // use the new folder while the settings store still contains the old one.
+        const pending = pendingLaunchPreferencesRef.current;
+        const confirmed = settingsRef.current;
+        const patch: LaunchPreferences = {};
+        if (cwd !== (pending?.lastDirectory ?? confirmed.lastDirectory)) patch.lastDirectory = cwd;
+        if (provider === "hermes" && hermesProfile && hermesProfile !== (pending?.lastHermesProfile ?? confirmed.lastHermesProfile)) {
+          patch.lastHermesProfile = hermesProfile;
+        }
+        if (patch.lastDirectory !== undefined || patch.lastHermesProfile !== undefined) {
+          const next = { ...pending, ...patch };
+          pendingLaunchPreferencesRef.current = next;
+          setPendingLaunchPreferences(next);
+          void saveSettings(patch).finally(() => {
+            // If unrelated settings are still being applied, use only a confirmed
+            // fallback. A rejected folder must not remain the default meanwhile.
+            if (pendingLaunchPreferencesRef.current !== next || inFlightSettingsSavesRef.current === 0) return;
+            const held = skippedSavedSettingsRef.current?.settings;
+            setPendingLaunchPreferences(held
+              ? { lastDirectory: held.lastDirectory, lastHermesProfile: held.lastHermesProfile }
+              : null);
+          });
+        }
+      }
       return sizedSession;
     } finally {
       if (reservation) {
@@ -1135,6 +1177,11 @@ export function App(): React.JSX.Element {
       }
     }
   }, [saveSettings]);
+
+  const openLocalTool = useCallback((tool: LocalTool): void => {
+    setLaunchPosition(null);
+    setLaunchProvider(tool);
+  }, []);
 
   const openTerminal = useCallback(async (position?: Point): Promise<void> => {
     const state = duoWorkspace.get().reply?.state;
@@ -1160,12 +1207,13 @@ export function App(): React.JSX.Element {
       return;
     }
     try {
-      await createSession("terminal", "normal", settings.lastDirectory, position);
+      const cwd = pendingLaunchPreferencesRef.current?.lastDirectory ?? settingsRef.current.lastDirectory;
+      await createSession("terminal", "normal", cwd, position);
       showToast(t(settings.locale, "terminalStarted"));
     } catch (error) {
       showToast(error instanceof Error ? error.message : t(settings.locale, "launchFailed"));
     }
-  }, [createSession, plugins, settings.lastDirectory, settings.locale, showToast]);
+  }, [createSession, plugins, settings.locale, showToast]);
 
   const openAgent = useCallback((provider: AgentProviderId, position?: Point): void => {
     const state = duoWorkspace.get().reply?.state;
@@ -1197,7 +1245,7 @@ export function App(): React.JSX.Element {
 
 
   const launchAgent = useCallback(async (
-    provider: ProviderId,
+    provider: ProviderId | LocalToolLaunch,
     profile: LaunchProfileId,
     cwd: string,
     hermesProfile: string | null,
@@ -1207,7 +1255,8 @@ export function App(): React.JSX.Element {
   ): Promise<void> => {
     await createSession(provider, profile, cwd, launchPosition ?? undefined, role, launchOptions, environment, undefined, hermesProfile);
     setLaunchPosition(null);
-    showToast(provider === "terminal" ? t(settings.locale, "terminalStarted") : `${t(settings.locale, "sessionStarted")}: ${provider}`);
+    const name = typeof provider === "string" ? provider : LOCAL_TOOL_NAMES[provider.id];
+    showToast(provider === "terminal" ? t(settings.locale, "terminalStarted") : `${t(settings.locale, "sessionStarted")}: ${name}`);
   }, [createSession, launchPosition, settings.locale, showToast]);
 
   const restartSession = useCallback(async (id: string, resume = false): Promise<void> => {
@@ -2156,8 +2205,8 @@ export function App(): React.JSX.Element {
 
   const goHome = useCallback((): void => {
     isHomeCamera.current = true;
-    setCamera(homeCamera(homeEditDraft?.homeGridSize ?? settings.homeGridSize));
-  }, [homeEditDraft?.homeGridSize, settings.homeGridSize]);
+    setCamera(homeCamera(homeEditDraft?.homeGridSize ?? settings.homeGridSize, gardenPlacement));
+  }, [homeEditDraft?.homeGridSize, settings.homeGridSize, gardenPlacement]);
 
   const changeHomeLayout = useCallback((homeLayout: HomeWidgetPlacement[]): void => {
     setHomeEditDraft((current) => current ? { ...current, homeLayout } : current);
@@ -2457,7 +2506,6 @@ export function App(): React.JSX.Element {
   }, [homeEditDraft, persistSettings, settings.locale, showToast]);
 
   const [backgroundsSuspended, setBackgroundsSuspended] = useState(false);
-  const [designDisabled, setDesignDisabled] = useState(false);
 
   const toggleBackgrounds = useCallback(() => {
     setBackgroundsSuspended(!backgroundsSuspended);
@@ -2733,6 +2781,9 @@ export function App(): React.JSX.Element {
     && handoffRemarkIds === null;
 
   const fullscreenHud = windowState.isMacOS && windowState.fullscreen;
+  const duoLaunchSlot = fullscreenHud
+    ? workspaceHud?.root.querySelector<HTMLElement>('[data-hud-placement="bottom-right"]') ?? undefined
+    : undefined;
   const otherWindowDialogOpen = topLayerDialogOpen || usageHistoryOpen || duoOpen
     || launchProvider !== null || pendingTerminalUrl !== null || handoffRemarkIds !== null;
   const windowDialogOpen = settingsModal || otherWindowDialogOpen;
@@ -2757,6 +2808,7 @@ export function App(): React.JSX.Element {
       />
       {ready && <Suspense fallback={null}><CanvasDuo titlebarSlot={titlebarActions} locale={settings.locale}
         fullscreenHud={fullscreenHud}
+        launchSlot={duoLaunchSlot}
         windowDialogOpen={windowDialogOpen}
         defaultSharedFolder={settings.lastDirectory}
         cursorDesign={settings.duoCursorDesign} onCursorDesignChange={design => void saveSettings({ duoCursorDesign: design })}
@@ -2793,6 +2845,7 @@ export function App(): React.JSX.Element {
           onOpenShortcutReference={() => setShortcutReferenceOpen(true)}
           onOpenAgent={openAgent}
           onOpenTerminal={(position) => void openTerminal(position)}
+          onOpenLocalTool={!duoActive && window.canvasTTY.window.isMacOS ? openLocalTool : undefined}
           onOpenBrowser={openBrowserFromUi}
           onOpenExplorer={openHomeExplorer}
           onCancelHomeEdit={() => { setHomeEditDraft(null); isHomeCamera.current = true; setCamera(homeCamera(settings.homeGridSize)); }}
@@ -2884,7 +2937,7 @@ export function App(): React.JSX.Element {
           onClose={() => setShortcutReferenceOpen(false)} />}
         <AgentLaunchDialog
           provider={launchProvider}
-          settings={settings}
+          settings={launchProvider && pendingLaunchPreferences ? { ...settings, ...pendingLaunchPreferences } : settings}
           projectsAvailable={!duoView.reply?.state.role || duoView.reply.state.role === "idle"}
           hostFolders={duoSharedFolders}
           onUpdateHostFolders={canManageDuoFolders ? updateDuoSharedFolders : undefined}
@@ -3085,15 +3138,19 @@ function centeredWindowPosition(point: Point, size: { width: number; height: num
   };
 }
 
-function homeCamera(homeGridSize: HomeGridSize): CameraState {
+function homeCamera(homeGridSize: HomeGridSize, gardenPlacement?: AppSettings["minimapPlacement"]): CameraState {
   const { width: viewportWidth, height: viewportHeight } = canvasViewportSize();
   const homeSize = homeGridPixelSize(homeGridSize);
+  const zoomSteps = [1, 0.9, 0.8, 0.75, 2 / 3, 0.5, 0.4, 1 / 3, 0.28, 0.25, 0.2];
+  if (gardenPlacement) {
+    return gardenHomeCamera({ width: viewportWidth, height: viewportHeight }, homeSize, gardenPlacement, zoomSteps);
+  }
   const availableZoom = Math.min(
     1,
     (viewportWidth - 80) / homeSize.width,
     (viewportHeight - 72) / homeSize.height
   );
-  const zoom = [1, 0.9, 0.8, 0.75, 2 / 3, 0.5, 0.4, 1 / 3, 0.28, 0.25, 0.2]
+  const zoom = zoomSteps
     .find((step) => step <= availableZoom) ?? 0.2;
   return {
     zoom,

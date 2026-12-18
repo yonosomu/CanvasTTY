@@ -124,7 +124,7 @@ test("application skin selection reaches the app root with previews", async () =
   ]);
   assert.match(settings, /onChange=\{\(appSkin\) => void onChange\(\{ appSkin \}\)\}/);
   assert.match(app, /data-app-skin=\{displaySettings\.appSkin\}/);
-  for (const skin of ["classic", "atelier", "signal", "greenhouse", "midnight"]) {
+  for (const skin of ["classic", "atelier", "signal", "greenhouse", "midnight", "red-garden", "red-garden-light"]) {
     assert.match(settings, new RegExp(`\\["${skin}", "appSkin`));
     assert.ok(styles.includes(`data-preview-skin="${skin}"`));
   }

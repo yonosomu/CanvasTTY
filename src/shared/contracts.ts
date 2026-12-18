@@ -1,4 +1,5 @@
 import type { BrowserCanvasHudPanelId } from "./browserCanvasHud.ts";
+import type { LocalToolId, LocalToolLaunch, LocalToolSession } from "./localTools.ts";
 import type { DesktopWindowCandidate, DesktopWindowViewport } from "./desktopWindows";
 import type { SkinMediaInfo } from "./skinMedia";
 import { CANVAS_LAUNCHER_ITEMS, PROVIDER_LABELS, isProviderId, type CanvasLauncherItemId, type ProviderId } from "./providerCatalog.ts";
@@ -85,7 +86,7 @@ export type TerminalBorderSkinListItem =
 export type TerminalBorderSkinReadResult =
   | { id: CustomTerminalBorderSkinId; name: string; revision: string; status: "ready"; css: string }
   | { id: CustomTerminalBorderSkinId; status: "error"; error: string };
-export type AppSkinId = "classic" | "atelier" | "signal" | "greenhouse" | "midnight";
+export type AppSkinId = "classic" | "atelier" | "signal" | "greenhouse" | "midnight" | "red-garden" | "red-garden-light";
 export type LocaleId = "ru" | "en";
 export type MediaFit = "cover" | "contain";
 export type EdgePanSpeed = "slow" | "normal" | "fast";
@@ -628,6 +629,8 @@ export interface AppSettings {
   terminalSkinDetail: PixelSkinPreferredDetail;
   terminalSkinAnimationEnabled: boolean;
   appSkin: AppSkinId;
+  redGardenFlowers: boolean;
+  redGardenWind: boolean;
   snapToGrid: boolean;
   copyOnSelect: boolean;
   terminalEngine: TerminalEngineId;
@@ -730,6 +733,11 @@ export interface SessionIsolation {
   reason?: string;
 }
 
+export interface LocalTool {
+  id: LocalToolId;
+  name: string;
+}
+
 export interface CreateSessionRequest {
   provider: ProviderId;
   cwd: string;
@@ -806,6 +814,7 @@ export type AgentChatHistoryResumeResult =
   | { error: { code: "invalid-id" | "cli-unavailable" | "conversation-missing" | "cwd-unknown" | "cwd-unavailable" | "resume-failed"; message: string } };
 
 export interface SessionMetadata {
+  terminalTool?: LocalToolSession;
   id: string;
   revision: number;
   provider: ProviderId;
@@ -2157,6 +2166,10 @@ export interface CanvasTTYApi {
     list(provider: AgentChatHistoryProviderId, cursor?: string): Promise<AgentChatHistoryPage>;
     resume(provider: AgentChatHistoryProviderId, id: string, position: Point): Promise<AgentChatHistoryResumeResult>;
   };
+  localTools: {
+    list(): Promise<LocalTool[]>;
+    start(tool: LocalToolLaunch, cwd: string, position: Point): Promise<SessionSnapshot>;
+  };
   dialog: {
     pickDirectory(defaultPath?: string): Promise<string | null>;
     pickMedia(): Promise<MediaSelection | null>;
@@ -2413,6 +2426,8 @@ export const IPC = {
   pixelSkinsInstallZip: "pixel-skins:install-zip",
   pixelSkinsReadAsset: "pixel-skins:read-asset",
   pixelSkinsChanged: "pixel-skins:changed",
+  localToolsList: "local-tools:list",
+  localToolsStart: "local-tools:start",
   dialogPickDirectory: "dialog:pick-directory",
   dialogPickMedia: "dialog:pick-media",
   mediaRead: "media:read",

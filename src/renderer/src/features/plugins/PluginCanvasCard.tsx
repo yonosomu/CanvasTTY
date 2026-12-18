@@ -1,3 +1,4 @@
+import { WindowRoses, type GardenGrowth } from "../home/WindowRoses";
 import { useEffect, useRef, useState } from "react";
 import { summaryScaleForZoom, useCameraSelector, type CameraStore } from "../workspace/cameraStore";
 import type {
@@ -32,6 +33,7 @@ interface PluginCanvasCardProps {
   /** The canvas camera: drags read its zoom when they move; rendering subscribes to what it needs. */
   camera: CameraStore;
   stackIndex: number;
+  garden?: GardenGrowth;
   snapEnabled: boolean;
   sessions: readonly SessionSnapshot[];
   limits: LimitsSnapshot | null;
@@ -75,6 +77,7 @@ export function PluginCanvasCard({
   palette,
   camera,
   stackIndex,
+  garden,
   snapEnabled,
   sessions,
   limits,
@@ -334,7 +337,8 @@ export function PluginCanvasCard({
     });
   };
 
-  return (
+  return <>
+    <WindowRoses position={position} size={size} garden={garden} id={pluginCanvasWidgetId(instance.id)} />
     <article
       className={`plugin-canvas-card ${isMascot ? "plugin-canvas-card--mascot" : ""} ${summaryMode ? "plugin-canvas-card--summary" : ""} ${groupSelected ? "plugin-canvas-card--selected" : ""}`}
       data-interactive="true"
@@ -405,5 +409,5 @@ export function PluginCanvasCard({
         />
       ))}
     </article>
-  );
+  </>;
 }

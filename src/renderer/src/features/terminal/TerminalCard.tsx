@@ -1,3 +1,4 @@
+import { WindowRoses, type GardenGrowth } from "../home/WindowRoses";
 import { useSyncExternalStore as useDuoStore } from "react";
 import { duoWorkspace } from "../duo/duoWorkspaceRuntime";
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -21,6 +22,7 @@ import {
 } from "../../../../shared/contracts";
 import type {
   LocaleId,
+  AppSkinId,
   PaletteId,
   PluginCardActionEntry,
   PluginCardActionResult,
@@ -62,7 +64,8 @@ import {
 import { attachTerminalRedrawViewport, fitTerminalPreservingViewport } from "./terminalViewport";
 import { attachTerminalOutput, createTerminalDeliveryGate } from "./terminalOutput";
 import { terminalWriteScheduler } from "./terminalWriteScheduler";
-import { surfaceIsLive, surfaceLifecycle, type SurfaceGate } from "../workspace/surfaceLifecycle";
+import { surfaceIsLive, type SurfaceGate } from "../workspace/surfaceLifecycle";
+import { useTerminalVisibility } from "./terminalVisibility";
 import { boundsChanged, isGroupDragCapture } from "../workspace/canvasSelectionGesture";
 import { createPinnedInputRefresh, limitPinnedTerminalInput, pinnedTerminalInput, renderPinnedInputRows, type PinnedTerminalInput } from "./terminalPinnedInput";
 import { terminalLinkTarget } from "./terminalLinkTarget";
@@ -98,6 +101,7 @@ interface TerminalCardProps {
   shortcuts: ShortcutBindings;
   locale: LocaleId;
   palette: PaletteId;
+  appSkin: AppSkinId;
   borderSkin: TerminalBorderSkinId;
   skinAnimationEnabled?: boolean;
   background: TerminalBackgroundId;
@@ -119,6 +123,7 @@ interface TerminalCardProps {
   /** The canvas camera: drags read its zoom when they move; rendering subscribes to what it needs. */
   camera: CameraStore;
   stackIndex: number;
+  garden?: GardenGrowth;
   snapEnabled: boolean;
   focusActivation: FocusActivation;
   invertTerminalWheel: boolean;
@@ -204,6 +209,7 @@ function TerminalCardView({
   kimiAcpEnabled = false,
   locale,
   palette,
+  appSkin,
   shortcuts,
   borderSkin: selectedBorderSkin,
   background,
@@ -225,6 +231,7 @@ function TerminalCardView({
   skinDetail,
   camera,
   stackIndex,
+  garden,
   snapEnabled,
   focusActivation,
   invertTerminalWheel,
@@ -393,7 +400,7 @@ function TerminalCardView({
   const asciiBackgroundRef = useRef(hasAsciiBackground);
   asciiBackgroundRef.current = hasAsciiBackground;
   // The card keeps its fill when summary mode hides the transparent terminal surface.
-  const terminalColors = terminalTheme(palette, pixelSkinTheme);
+  const terminalColors = terminalTheme(palette, pixelSkinTheme, false, appSkin);
   const terminalBackground = terminalColors.background;
   const terminalForeground = terminalColors.foreground;
   const searchAddonRef = useRef<SearchAddon | null>(null);
@@ -494,9 +501,13 @@ function TerminalCardView({
     transition.render = terminal.onRender(ready);
     terminal.refresh(0, terminal.rows - 1);
   };
-  const lifecycle = surfaceLifecycle({ summary: summaryMode, hidden, focused });
-  const lifecycleRef = useRef(lifecycle);
-  lifecycleRef.current = lifecycle;
+  const lifecycle = useTerminalVisibility(card, { summary: summaryMode, hidden, focused, fullscreen });
+  const lifecycleRef = useRef(lifecycle.paint);
+  lifecycleRef.current = lifecycle.paint;
+  // xterm's keyboard textarea lives inside .xterm-screen. Its own observer already
+  // pauses drawing outside the viewport. Never hide a focused input just because we panned.
+  const keepInput = terminalEngine === "xterm" && focused && surfaceIsLive(lifecycle.delivery);
+  const hideScreen = !surfaceIsLive(lifecycle.paint) && !keepInput;
   const pinnedInputRefreshRef = useRef<(() => void) | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchOpenRef = useRef(false);
@@ -863,7 +874,7 @@ function TerminalCardView({
         fontSize: 14,
         lineHeight: 1.2,
         scrollbackLines: 5_000,
-        theme: terminalTheme(palette, pixelSkinTheme, hasAsciiBackground),
+        theme: terminalTheme(palette, pixelSkinTheme, hasAsciiBackground, appSkin),
         asciiReadable: hasAsciiBackground && backgroundReadability,
         readabilityStrength: backgroundReadabilityStrength / 100,
         isMacOS: window.canvasTTY.window.isMacOS,
@@ -979,7 +990,7 @@ function TerminalCardView({
       // count) are proposed API in xterm; without this flag findNext throws and
       // the counter never leaves 0/0. The flag only unlocks that surface.
       allowProposedApi: true,
-      theme: terminalTheme(palette, pixelSkinTheme, hasAsciiBackground),
+      theme: terminalTheme(palette, pixelSkinTheme, hasAsciiBackground, appSkin),
       // OSC 8 hyperlinks are handled by xterm itself rather than WebLinksAddon.
       // Without an explicit handler, xterm shows its own confirm() prompt and
       // attempts window.open(), bypassing CanvasTTY's link destination chooser.
@@ -1302,7 +1313,7 @@ function TerminalCardView({
   useEffect(() => {
     const terminal = terminalRef.current;
     const host = terminalHost.current;
-    if (terminalEngine === "ghostty" || !hasAsciiBackground || !terminal || !host) return;
+    if (terminalEngine === "ghostty" || !hasAsciiBackground || !terminal || !host || !surfaceIsLive(lifecycle.paint)) return;
     let disposed = false;
     let detach = () => {};
     import("./terminalTextBackdrop").then((module) => {
@@ -1311,10 +1322,10 @@ function TerminalCardView({
       }
     });
     return () => { disposed = true; detach(); };
-  }, [session.id, terminalEngine, hasAsciiBackground, backgroundReadability, backgroundReadabilityStrength, lifecycle]);
+  }, [session.id, terminalEngine, hasAsciiBackground, backgroundReadability, backgroundReadabilityStrength, lifecycle.paint]);
 
   useEffect(() => {
-    const nextTheme = terminalTheme(palette, pixelSkinTheme, hasAsciiBackground);
+    const nextTheme = terminalTheme(palette, pixelSkinTheme, hasAsciiBackground, appSkin);
     ghosttySurfaceRef.current?.setTheme(
       nextTheme,
       hasAsciiBackground && backgroundReadability,
@@ -1325,7 +1336,7 @@ function TerminalCardView({
       terminal.options.theme = nextTheme;
       terminal.refresh(0, terminal.rows - 1);
     }
-  }, [palette, pixelSkinTheme, hasAsciiBackground, backgroundReadability, backgroundReadabilityStrength]);
+  }, [palette, pixelSkinTheme, hasAsciiBackground, appSkin, backgroundReadability, backgroundReadabilityStrength]);
 
   useEffect(() => {
     const terminal = terminalRef.current;
@@ -1422,9 +1433,8 @@ function TerminalCardView({
     webglContextPool().viewportChanged();
   }, [terminalEngine, position, size]);
 
-  // The card's surface lifecycle: suspended while it draws no terminal (summary thumbnail, HOME editing).
-  // Off-screen and minimized cards stay live on purpose: the main process can replay only its scrollback
-  // ring (smaller than xterm's scrollback), so a long unattended stretch would cost the card real history.
+  // Only summary mode and HOME editing use the delivery gate. An off-screen terminal
+  // still parses every chunk and acknowledges it, independently of its paint lifecycle.
   const deliveryGate = useRef<SurfaceGate | null>(null);
   useEffect(() => {
     const gate = createTerminalDeliveryGate(terminalRuntime, session.id);
@@ -1435,11 +1445,13 @@ function TerminalCardView({
     };
   }, [session.id]);
   useEffect(() => {
-    deliveryGate.current?.set(lifecycle);
-    const live = surfaceIsLive(lifecycle);
+    deliveryGate.current?.set(lifecycle.delivery);
+  }, [session.id, lifecycle.delivery]);
+  useEffect(() => {
+    const live = surfaceIsLive(lifecycle.paint);
     const ghostty = ghosttySurfaceRef.current;
     if (ghostty) {
-      ghostty.setLive(live);
+      ghostty.setLive(live, lifecycle.parked);
       if (live) {
         pinnedInputRefreshRef.current?.();
         const frame = requestAnimationFrame(() => fitRef.current?.());
@@ -1458,11 +1470,11 @@ function TerminalCardView({
       const frame = requestAnimationFrame(() => fitRef.current?.());
       return () => cancelAnimationFrame(frame);
     }
-  }, [session.id, terminalEngine, lifecycle]);
+  }, [session.id, terminalEngine, lifecycle.paint, lifecycle.parked]);
 
   useEffect(() => {
-    if (!surfaceIsLive(lifecycle)) restoreRendererTransition();
-  }, [lifecycle]);
+    if (!surfaceIsLive(lifecycle.paint)) restoreRendererTransition();
+  }, [lifecycle.paint]);
 
   useEffect(() => {
     const ghostty = ghosttySurfaceRef.current;
@@ -1859,7 +1871,8 @@ function TerminalCardView({
       }} title={t(locale, "close")} aria-label={t(locale, "close")}><UiIcon name="close" size="1.23em" /></button>
     </div>
   );
-  return (
+  return <>
+    <WindowRoses position={position} size={size} garden={garden} id={terminalCanvasWidgetId(session.id)} />
     <article
       ref={card}
       className={`terminal-card terminal-card--${session.provider} ${summaryMode ? "terminal-card--summary" : ""} ${selected || groupSelected ? "terminal-card--selected" : ""} ${session.status === "needs_approval" || session.status === "failed" ? "terminal-card--attention" : ""} ${fullscreen ? "terminal-card--fullscreen" : ""} ${remoteDrag ? "terminal-card--duo-remote-drag" : ""}`}
@@ -1984,7 +1997,7 @@ function TerminalCardView({
         onLostPointerCapture={cancelDrag}
       >
         <div className="terminal-card__identity">
-          <ProviderIcon provider={session.provider} size="small" />
+          <ProviderIcon provider={session.terminalTool?.id ?? session.provider} size="small" />
           {renaming ? (
             <input
               ref={bindRenameInput}
@@ -2058,21 +2071,21 @@ function TerminalCardView({
         </div>
         {!pixelControls && terminalActions}
       </header>
-      <div className={`terminal-card__surface${hasAsciiBackground ? " terminal-card__surface--ascii" : ""}${hasAsciiBackground && backgroundReadability ? " terminal-card__surface--ascii-readable" : ""}`} data-suspended={!surfaceIsLive(lifecycle)} ref={terminalHost}>
+      <div className={`terminal-card__surface${hasAsciiBackground ? " terminal-card__surface--ascii" : ""}${hasAsciiBackground && backgroundReadability ? " terminal-card__surface--ascii-readable" : ""}`} data-suspended={hideScreen} ref={terminalHost}>
         {hasAsciiBackground && (
           <Suspense fallback={null}>
             <AsciiTerminalBackground scene={background} brightness={backgroundBrightness} contrast={backgroundContrast} saturation={backgroundSaturation}
               paused={backgroundPaused || backgroundsSuspended} hidden={backgroundsSuspended} speed={backgroundSpeed} scale={backgroundScale}
               pauseOnOutput={backgroundPauseOnOutput} outputActivity={backgroundOutputActivity} synchronized={backgroundSynchronized}
               focusDimming={backgroundFocusDimming} focused={focused}
-              offsetX={backgroundOffsetX} offsetY={backgroundOffsetY} live={surfaceIsLive(lifecycle)} />
+              offsetX={backgroundOffsetX} offsetY={backgroundOffsetY} live={surfaceIsLive(lifecycle.paint)} />
           </Suspense>
         )}
       </div>
       {/* The frame stays visible in summary mode; only the terminal surface is suspended. */}
       {pixelSkinTheme && (
         <Suspense fallback={null}><Canvas2DSkinView theme={pixelSkinTheme} status={session.status} artState={pixelArtState}
-          width={skinSize.width} height={skinSize.height} detail={pixelDetail} surfaceBounds={pixelSurfaceBounds ?? undefined} paused={!skinAnimationEnabled || hidden} /></Suspense>
+          width={skinSize.width} height={skinSize.height} detail={pixelDetail} surfaceBounds={pixelSurfaceBounds ?? undefined} paused={!skinAnimationEnabled || hidden || lifecycle.parked} /></Suspense>
       )}
       {pixelSkinTheme && (["top", "right", "bottom", "left"] as const).map((edge) => (
         <div key={edge} className={`terminal-card__skin-drag terminal-card__skin-drag--${edge}`}
@@ -2250,7 +2263,7 @@ function TerminalCardView({
         data-focus-activation={focusActivation}
       >
         <div className="terminal-card__summary-content">
-          <ProviderIcon provider={session.provider} size="large" />
+          <ProviderIcon provider={session.terminalTool?.id ?? session.provider} size="large" />
           <div className="terminal-card__summary-copy">
             <strong>{visibleTitle}</strong>
             {summaryMode && <DuoTerminalParticipants sessionId={session.id} locale={locale} inSummary />}
@@ -2271,10 +2284,22 @@ function TerminalCardView({
         />
       ))}
     </article>
-  );
+  </>;
 }
 
-function terminalTheme(palette: PaletteId, pixelSkin: string | null = null, ascii = false): { background: string; foreground: string; cursor: string; selectionBackground: string } {
+function terminalTheme(palette: PaletteId, pixelSkin: string | null, ascii: boolean, appSkin: AppSkinId): { background: string; foreground: string; cursor: string; selectionBackground: string } {
+  if (appSkin === "red-garden-light") return {
+    background: pixelSkin || ascii ? "#00000000" : "#fffbf9",
+    foreground: pixelSkin || ascii ? "#fff0e8" : "#40212e",
+    cursor: "#bf3158",
+    selectionBackground: "#e7628a55"
+  };
+  if (appSkin === "red-garden") return {
+    background: pixelSkin || ascii ? "#00000000" : "#0d0a0e",
+    foreground: "#fff0e8",
+    cursor: "#ff4059",
+    selectionBackground: "#c33c6066"
+  };
   const background = pixelSkin || ascii ? "#00000000" : palette === "night" ? "#171a24" : "#202430";
   return {
     background,

@@ -35,7 +35,6 @@ export class TerminalReplayState {
 
   feed(data: string): void {
     for (let index = 0; index < data.length; index++) {
-      const char = data[index]!;
       const code = data.charCodeAt(index);
       if (this.state === "ground" && code >= 0x20 && !(code >= 0x80 && code <= 0x9f)) continue;
       if (code === 0x18 || code === 0x1a || code === 0x9c || (code >= 0x80 && code <= 0x9a && ![0x90, 0x98].includes(code))) {
@@ -43,11 +42,30 @@ export class TerminalReplayState {
         continue;
       }
       if (code === 0x1b) {
+        // A whole ESC [ <0–3 digits> m needs no pending string or parameter array.
+        // Leave partial, compound and nested sequences to the streaming parser.
+        if (this.state === "ground" && data[index + 1] === "[") {
+          const start = index + 2;
+          let end = start;
+          let value = 0;
+          while (end < data.length && end < start + 3) {
+            const digit = data.charCodeAt(end) - 0x30;
+            if (digit < 0 || digit > 9) break;
+            value = value * 10 + digit;
+            end++;
+          }
+          if (data[end] === "m") {
+            this.applySgrParameter(value, data.slice(start, end));
+            index = end;
+            continue;
+          }
+        }
         this.pending = ESC;
         this.state = "escape";
         this.clipped = false;
         continue;
       }
+      const char = data[index]!;
       if ((code === 0x0e || code === 0x0f) && this.state !== "osc" && this.state !== "string") {
         this.shift = char;
         continue;
@@ -186,9 +204,7 @@ export class TerminalReplayState {
     for (let index = 0; index < parts.length; index++) {
       const part = parts[index]!;
       const code = Number(part.split(":")[0]);
-      if (code === 0) this.sgr.clear();
-      else if (code === 22) { this.sgr.delete("bold"); this.sgr.delete("dim"); }
-      else if ([38, 48, 58].includes(code)) {
+      if ([38, 48, 58].includes(code)) {
         const group = code === 38 ? "foreground" : code === 48 ? "background" : "underlineColor";
         if (part.includes(":")) this.sgr.set(group, part);
         else {
@@ -196,15 +212,21 @@ export class TerminalReplayState {
           if (count && index + count <= parts.length) this.sgr.set(group, parts.slice(index, index + count).join(";"));
           if (count) index += count - 1;
         }
-      } else if ((code >= 30 && code <= 37) || (code >= 90 && code <= 97)) this.sgr.set("foreground", part);
-      else if ((code >= 40 && code <= 47) || (code >= 100 && code <= 107)) this.sgr.set("background", part);
-      else if (code === 39) this.sgr.delete("foreground");
-      else if (code === 49) this.sgr.delete("background");
-      else if (code === 59) this.sgr.delete("underlineColor");
-      else {
-        const group = SGR_FLAGS[code];
-        if (group) group[1] && part !== "4:0" ? this.sgr.set(group[0], part) : this.sgr.delete(group[0]);
-      }
+      } else this.applySgrParameter(code, part);
+    }
+  }
+
+  private applySgrParameter(code: number, part: string): void {
+    if (code === 0) this.sgr.clear();
+    else if (code === 22) { this.sgr.delete("bold"); this.sgr.delete("dim"); }
+    else if ((code >= 30 && code <= 37) || (code >= 90 && code <= 97)) this.sgr.set("foreground", part);
+    else if ((code >= 40 && code <= 47) || (code >= 100 && code <= 107)) this.sgr.set("background", part);
+    else if (code === 39) this.sgr.delete("foreground");
+    else if (code === 49) this.sgr.delete("background");
+    else if (code === 59) this.sgr.delete("underlineColor");
+    else {
+      const group = SGR_FLAGS[code];
+      if (group) group[1] && part !== "4:0" ? this.sgr.set(group[0], part) : this.sgr.delete(group[0]);
     }
   }
 }

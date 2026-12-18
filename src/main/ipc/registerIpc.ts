@@ -2,6 +2,9 @@ import { readDuoResource } from '../../shared/readDuoResource';
 import { historyPathIdentity, projectEnvironmentKey } from '../../shared/projectHistory';
 import { projectHistoryEnvironment, recordProjectLaunch } from '../services/projectHistory';
 import { listSystemFonts } from "../services/systemFonts";
+import { installedLocalTools } from "../services/localTools";
+import { latestDeepSeekSession } from "../services/deepSeekSessions";
+import { isLocalToolLaunch } from "../../shared/localTools";
 import { AuthorThemeService } from "../services/AuthorThemeService";
 import { takeDuoInvitation } from "../services/DuoInvitation";
 import { registerDesktopWindowIpc } from "./desktopWindowIpc";
@@ -49,7 +52,7 @@ import type {
 import { IPC, PROVIDER_SECRET_IDS, isProviderId } from "../../shared/contracts";
 import { isCanvasNavigationMouseButton } from "../../shared/canvasNavigation";
 import { createWindowStateObserver, readWindowState } from "../windowState";
-import type { SettingsStore } from "../services/SettingsStore";
+import { isLaunchPreferencesPatch, type SettingsStore } from "../services/SettingsStore";
 import { isCustomTerminalBorderSkinId, type SkinRegistry } from "../services/SkinRegistry";
 import { isPixelSkinSlot, isPixelTerminalBorderSkinId, type PixelSkinPackRegistry } from "../services/PixelSkinPackRegistry";
 import { providerCliAvailability, type ProviderCliRegistry } from "../services/providerCliRegistry";
@@ -539,6 +542,7 @@ export function registerIpc(ipcMain: IpcRegistrar, {
     assertMainRenderer(event, getMainWindow);
     const { projectHistory: _projectHistory, ...safePatch } = patch;
     let next = await settings.update(safePatch);
+    if (isLaunchPreferencesPatch(safePatch)) return next;
     if (safePatch && "providerCliOverrides" in safePatch) {
       const refreshed = await recheckProviderClis();
       next = refreshed.settings;
@@ -571,6 +575,29 @@ export function registerIpc(ipcMain: IpcRegistrar, {
     assertMainRenderer(event, getMainWindow);
     if (typeof active !== "boolean") return;
     browser.setRendererCanvasGestureActive(active);
+  });
+
+  const assertLocalTools = (event: IpcMainInvokeEvent): void => {
+    assertMainRenderer(event, getMainWindow);
+    if (process.platform !== "darwin" || duo.state().role !== "idle") {
+      throw new Error("Local tools require a private macOS canvas.");
+    }
+  };
+  ipcMain.handle(IPC.localToolsList, event => {
+    assertLocalTools(event);
+    return installedLocalTools();
+  });
+  ipcMain.handle(IPC.localToolsStart, (event, tool: unknown, cwd: string, position: Point) => {
+    assertLocalTools(event);
+    if (!isLocalToolLaunch(tool)) throw new Error("Invalid local CLI launch.");
+    const request = { provider: "terminal", profile: "normal", cwd, position } as const;
+    if (tool.id === "freehand") return terminals.create(request, { terminalTool: tool });
+    if (!tool.resume) return terminals.create(request, { terminalTool: { ...tool, resume: false } });
+    // dsh-TUI's bare --continue spans projects. Resolve only a session belonging to this folder.
+    return latestDeepSeekSession(cwd).then(id => {
+      assertLocalTools(event);
+      return terminals.create(request, { terminalTool: { ...tool, resume: id } });
+    });
   });
 
   ipcMain.handle(IPC.dialogPickDirectory, async (event, defaultPath?: string) => {

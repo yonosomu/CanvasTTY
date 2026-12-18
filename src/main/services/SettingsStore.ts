@@ -98,7 +98,7 @@ const HOME_ACCENT_PRESETS = new Set<HomeAccentPresetId>(["classic", "warm", "coo
 const SESSION_ROW_COLOR_MODES = new Set<SessionRowColorMode>(["monochrome", "status"]);
 const CANVAS_COLORS = new Set<CanvasColorId>(["sage", "lilac", "night", "sand", "mist", "rose", "slate"]);
 const PATTERNS = new Set<CanvasPatternId>(["dots", "grid", "waves", "diagonal", "rings", "none"]);
-const APP_SKINS = new Set<AppSkinId>(["classic", "atelier", "signal", "greenhouse", "midnight"]);
+const APP_SKINS = new Set<AppSkinId>(["classic", "atelier", "signal", "greenhouse", "midnight", "red-garden", "red-garden-light"]);
 const MEDIA_FITS = new Set<MediaFit>(["cover", "contain"]);
 // 22: move the legacy F8 background toggle and add the temporary classic-design toggle.
 const SETTINGS_VERSION = 22;
@@ -133,6 +133,11 @@ const MINIMAP_INTERACTION_MODES = new Set<MinimapInteractionMode>(["click", "dra
 const SHORTCUT_MODIFIERS = new Set(["Ctrl", "Alt", "Shift", "Meta"]);
 
 type CommitSettings = (publish: () => Promise<void>) => Promise<void>;
+
+export function isLaunchPreferencesPatch(patch: Partial<AppSettings>): boolean {
+  const keys = Object.keys(patch);
+  return keys.length > 0 && keys.every(key => key === "lastDirectory" || key === "lastHermesProfile");
+}
 
 function availableProviderIds(availability?: AgentCliAvailability): ReadonlySet<AgentProviderId> {
   return new Set(availability ? AGENT_PROVIDERS.filter((provider) => availability[provider]) : AGENT_PROVIDERS);
@@ -406,6 +411,11 @@ export class SettingsStore {
   private async enqueueUpdate(derive: () => Partial<AppSettings>, commitWith?: CommitSettings): Promise<AppSettings> {
     const write = this.writeQueue.catch(() => undefined).then(async () => {
       const updatePatch = derive();
+      // Only the queue head knows whether an earlier launch succeeded. Keep
+      // protected-profile errors and companion commits even for identical values.
+      if (!commitWith && !this.persistenceError && isLaunchPreferencesPatch(updatePatch)
+        && (!("lastDirectory" in updatePatch) || updatePatch.lastDirectory === this.value.lastDirectory)
+        && (!("lastHermesProfile" in updatePatch) || updatePatch.lastHermesProfile === this.value.lastHermesProfile)) return;
       const nextHasPersistedLegacyWheelCapture = this.hasPersistedLegacyWheelCapture
         || updatePatch.canvasWheelCaptureMode !== undefined;
       const nextPatch = updatePatch.canvasWheelCaptureMode === "key"
@@ -550,6 +560,8 @@ function createDefaults(systemLocale: string, platform: string): AppSettings {
     terminalSkinDetail: "detailed",
     terminalSkinAnimationEnabled: true,
     appSkin: "classic",
+    redGardenFlowers: true,
+    redGardenWind: true,
     snapToGrid: true,
     copyOnSelect: false,
     terminalEngine: "ghostty",
@@ -886,6 +898,8 @@ export function normalizeSettings(
     appSkin: APP_SKINS.has(source.appSkin as AppSkinId)
       ? source.appSkin as AppSkinId
       : fallback.appSkin,
+    redGardenFlowers: typeof source.redGardenFlowers === "boolean" ? source.redGardenFlowers : fallback.redGardenFlowers ?? true,
+    redGardenWind: typeof source.redGardenWind === "boolean" ? source.redGardenWind : fallback.redGardenWind ?? true,
     snapToGrid: typeof source.snapToGrid === "boolean" ? source.snapToGrid : fallback.snapToGrid,
     copyOnSelect: typeof source.copyOnSelect === "boolean" ? source.copyOnSelect : fallback.copyOnSelect,
     terminalEngine: TERMINAL_ENGINES.has(source.terminalEngine as TerminalEngineId)

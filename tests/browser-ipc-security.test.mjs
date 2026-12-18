@@ -7,13 +7,15 @@ import * as crypto from "node:crypto";
 import * as resourceReader from "../src/shared/readDuoResource.ts";
 import * as projectHistory from "../src/shared/projectHistory.ts";
 import * as projectHistoryService from "../src/main/services/projectHistory.ts";
+import * as localTools from "../src/main/services/localTools.ts";
+import * as localToolOptions from "../src/shared/localTools.ts";
 import * as duoDocument from "../src/shared/duoDocument.ts";
 import * as duoFiles from "../src/main/services/DuoFileTransferService.ts";
 import { runInNewContext } from "node:vm";
 import { transformSync } from "esbuild";
 import test from "node:test";
 import * as workspacePresetLayout from "../src/main/services/workspacePresetLayout.ts";
-import { SettingsStore } from "../src/main/services/SettingsStore.ts";
+import { isLaunchPreferencesPatch, SettingsStore } from "../src/main/services/SettingsStore.ts";
 import { TerminalManager } from "../src/main/services/TerminalManager.ts";
 import { availableRegistry, fakeSpawner } from "./helpers/terminal.mjs";
 import { WorkspacePresetStore } from "../src/main/services/WorkspacePresetStore.ts";
@@ -52,6 +54,13 @@ async function ipcModules({ platform = process.platform, shell = {}, dialog = {}
     "../../shared/readDuoResource":resourceReader,
     "../../shared/projectHistory": projectHistory,
     "../services/projectHistory": projectHistoryService,
+    "../services/SettingsStore": { isLaunchPreferencesPatch },
+    "../services/localTools": localTools,
+    "../services/deepSeekSessions": { latestDeepSeekSession: async cwd => {
+      assert.equal(cwd, tmpdir());
+      return "00000000-0000-4000-8000-000000000001";
+    } },
+    "../../shared/localTools": localToolOptions,
     "node:path":paths,"node:crypto":crypto,
     electron: { shell, dialog, app: { getPath: () => userData, getVersion:()=>"1.8.7", once() {} } },
     "../services/workspacePresetLayout": workspacePresetLayout,
@@ -202,6 +211,64 @@ test("assertMainRenderer accepts only the live owner's main frame", async () => 
   ]) {
     assert.throws(() => assertMainRenderer(input, () => owner), /trusted CanvasTTY renderer/, name);
   }
+});
+
+test("local macOS CLI buttons accept only the main frame, a project and supported launch settings", async () => {
+  const { window, event } = rendererIdentity();
+  const handlers = new Map(), opened = [], created = [];
+  const { registerIpc } = await ipcModules({ platform: "darwin", shell: { openPath: path => { opened.push(path); return ""; } } });
+  registerIpc({ handle: (name, fn) => handlers.set(name, fn), on() {} }, {
+    getMainWindow: () => window, settings: { get: () => ({}) }, browser: {},
+    terminals: { configureProjectLaunch() {}, listMetadata: () => [], create: (request, control) => created.push({ request, control }) }
+  });
+  assert.equal(handlers.has("local-tools:open-desktop"), false);
+  const start = handlers.get(contracts.IPC.localToolsStart);
+  const freehand = { id: "freehand", resume: false, effort: "medium" };
+  const deepseek = { id: "deepseek", resume: false, access: "read-only" };
+  const position = { x: 25, y: 30 };
+  for (const bad of [{ ...event, sender: {} }, { ...event, senderFrame: {} }]) {
+    assert.throws(() => handlers.get(contracts.IPC.localToolsList)(bad), /trusted CanvasTTY renderer/);
+    assert.throws(() => start(bad, freehand, tmpdir(), position), /trusted CanvasTTY renderer/);
+  }
+  for (const tool of [null, { ...freehand, id: "learnharness" }, { ...deepseek, access: "danger-full-access" },
+    { ...deepseek, resume: "00000000-0000-4000-8000-000000000001" },
+    { ...freehand, executable: "/bin/sh" }, { ...deepseek, args: ["--patch"] }, { ...freehand, resume: 1 }]) {
+    assert.throws(() => start(event, tool, tmpdir(), position), /Invalid local CLI/);
+  }
+  assert.equal(opened.length + created.length, 0);
+  for (const tool of [freehand, deepseek]) start(event, tool, tmpdir(), position, "ignored");
+  await start(event, { ...deepseek, resume: true }, tmpdir(), position);
+  assert.deepEqual(opened, []);
+  const resumed = { ...deepseek, resume: "00000000-0000-4000-8000-000000000001" };
+  assert.deepEqual(structuredClone(created), [freehand, deepseek, resumed].map(terminalTool => ({
+    request: { provider: "terminal", profile: "normal", cwd: tmpdir(), position },
+    control: { terminalTool }
+  })));
+});
+
+test("local CLI launches are denied in Duo, including when sharing starts during the DeepSeek lookup", async t => {
+  const { window, event } = rendererIdentity();
+  const handlers = new Map(), created = [];
+  const { registerIpc } = await ipcModules({ platform: "darwin" });
+  registerIpc({ handle: (name, fn) => handlers.set(name, fn), on() {} }, {
+    getMainWindow: () => window, settings: { get: () => ({}) }, browser: {},
+    terminals: { configureProjectLaunch() {}, listMetadata: () => [], create: request => created.push(request) }
+  });
+  let role = "idle";
+  t.mock.method(CanvasDuoService.prototype, "state", () => ({ role }));
+  const start = handlers.get(contracts.IPC.localToolsStart);
+  const resume = { id: "deepseek", access: "default", resume: true };
+  const pos = { x: 0, y: 0 };
+  const pending = start(event, resume, tmpdir(), pos);
+  role = "host";
+  await assert.rejects(pending, /private macOS canvas/);
+  for (role of ["host", "guest"]) {
+    assert.throws(() => handlers.get(contracts.IPC.localToolsList)(event), /private macOS canvas/);
+    for (const tool of [resume, { id: "freehand", resume: false, effort: "default" }]) {
+      assert.throws(() => start(event, tool, tmpdir(), pos), /private macOS canvas/);
+    }
+  }
+  assert.equal(created.length, 0);
 });
 
 test("registered privileged handlers refuse foreign frames before side effects", async () => {
@@ -504,4 +571,63 @@ test("plugin host IPC accepts only the registered contribution's main frame", as
   await assert.rejects(read({ ...event, senderFrame: { url: entry } }, "panel"), /sender/);
   const otherFrame = { url: entry };
   await assert.rejects(read({ sender: { mainFrame: otherFrame }, senderFrame: otherFrame }, "panel"), /sender/);
+});
+
+test("launch preferences skip unrelated service updates but retain sender checks, history ownership and normal settings effects", async (t) => {
+  const root = await fileSystem.mkdtemp(paths.join(tmpdir(), "ctty-launch-"));
+  t.after(() => fileSystem.rm(root, { recursive: true, force: true }));
+  const settings = new SettingsStore(root, "en", process.platform);
+  await settings.load();
+  const { registerIpc } = await ipcModules();
+  const { window, event } = rendererIdentity();
+  window.webContents.send = () => {};
+  const handlers = new Map(), applied = [];
+  let recordProject;
+  registerIpc({ handle: (channel, handler) => handlers.set(channel, handler), on() {} }, {
+    getMainWindow: () => window, settings,
+    terminals: { configureProjectLaunch(fn) { recordProject = fn; } },
+    agentChatHistory: { settingsChanged: () => applied.push("history") },
+    applyBrowserSettings: async next => applied.push(next.locale),
+    recheckProviderClis: async () => { applied.push("recheck"); return { settings: settings.get() }; }
+  });
+  const update = handlers.get(contracts.IPC.settingsUpdate);
+  await assert.rejects(update({ ...event, senderFrame: {} }, { lastDirectory: "/wrong" }));
+  const chosen = paths.join(root, "Проект A");
+  recordProject(chosen);
+  const next = await update(event, { lastDirectory: chosen, projectHistory: [] });
+  assert.equal(next.projectHistory[0].path, chosen);
+  assert.equal(next.lastDirectory, chosen);
+  assert.equal((await update(event, { lastHermesProfile: "research" })).lastHermesProfile, "research");
+  assert.deepEqual(applied, []);
+  await update(event, { locale: "ru", lastDirectory: chosen });
+  await update(event, { providerCliOverrides: {}, lastHermesProfile: "default" });
+  assert.deepEqual(applied, ["history", "ru", "recheck", "history", "ru"]);
+});
+
+test("launch preference writes deduplicate only at the queue head and preserve transactional and protected writes", async (t) => {
+  const root = await fileSystem.mkdtemp(paths.join(tmpdir(), "ctty-launch-store-"));
+  t.after(() => fileSystem.rm(root, { recursive: true, force: true }));
+  const settings = new SettingsStore(root, "en", process.platform);
+  const initial = await settings.load();
+  const persist = t.mock.method(settings, "persist");
+  const changed = { lastDirectory: paths.join(root, "B"), lastHermesProfile: "research" };
+  const reset = { lastDirectory: initial.lastDirectory, lastHermesProfile: initial.lastHermesProfile };
+  const before = settings.value;
+  await settings.update(reset);
+  assert.equal(persist.mock.callCount(), 0);
+  assert.equal(settings.value, before);
+  await Promise.all([settings.update(changed), settings.update(changed), settings.update(reset)]);
+  assert.equal(persist.mock.callCount(), 2);
+  assert.equal(settings.get().lastDirectory, reset.lastDirectory);
+  assert.equal(settings.get().lastHermesProfile, reset.lastHermesProfile);
+  let committed = false;
+  await settings.updateLatest(() => reset, async publish => { await publish(); committed = true; });
+  assert.equal(committed, true);
+  assert.equal((await settings.update({ lastDirectory: "", lastHermesProfile: "../bad" })).lastHermesProfile, reset.lastHermesProfile);
+  const path = paths.join(root, "settings.json");
+  const protectedFile = JSON.stringify({ ...settings.get(), settingsVersion: 99 });
+  await fileSystem.writeFile(path, protectedFile);
+  await settings.load();
+  await assert.rejects(settings.update(reset), /version 99 is newer/);
+  assert.equal(await fileSystem.readFile(path, "utf8"), protectedFile);
 });

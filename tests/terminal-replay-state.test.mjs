@@ -129,6 +129,52 @@ test("entering and leaving the alternate screen restores the saved normal rendit
   assert.deepEqual(screen(fresh), screen(live));
 });
 
+test("TM-03: every whole SGR with zero to three digits matches single-unit feeds", () => {
+  const whole = new TerminalReplayState(), split = new TerminalReplayState();
+  for (let digits = 0; digits <= 3; digits++) {
+    for (let value = 0; value < 10 ** digits; value++) {
+      const field = digits ? String(value).padStart(digits, "0") : "";
+      const input = "\x1b[0;1;2;3;4;31;46;58;5;7m\x1b[" + field + "m";
+      whole.feed(input);
+      for (const char of input) split.feed(char);
+      assert.equal(whole.prefix(), split.prefix(), "SGR " + field);
+    }
+  }
+});
+
+test("TM-03: mixed CSI, C1 and nested control strings keep the exact prefix at chunk boundaries", () => {
+  const input = "\x1b[001m\x1b[031m\x1b7\x1b[?31m\x1b[0032m\x9b107m\x1b8"
+    + "\x1b]2;[0m\x90q[91m\x9c\x9d2;[22m\x1bPq[49m\x1b\\"
+    + "\x1b]2;osc\x1b[31m\x07\x1bPqdcs\x9b32m\x9c"
+    + "\x1b[?1049h\x1b[38:2::1:2:3;48;5;240m\x1b[4:0m\x1b[?1049l"
+    + "\x1b[3\x001m\x1b[90\x18m\x9b39m\x1b[10";
+  const reference = new TerminalReplayState();
+  const prefixes = [""];
+  for (const char of input) { reference.feed(char); prefixes.push(reference.prefix()); }
+  for (let width = 2; width <= input.length; width++) {
+    const state = new TerminalReplayState();
+    for (let start = 0; start < input.length; start += width) {
+      const chunk = input.slice(start, start + width);
+      state.feed(chunk);
+      assert.equal(state.prefix(), prefixes[start + chunk.length], "width " + width + " at " + start);
+    }
+  }
+});
+
+test("TM-03: eviction finishes a single SGR without rewriting digits, retained text or raw offsets", (t) => {
+  const { manager, id, data } = session(t);
+  const removed = "\x1b[001m\x1b[031m\x1b[10";
+  const tail = "7m🌹".padEnd(LIMIT, "x");
+  data(removed + tail);
+  assert.deepEqual(manager.readBuffer(id), {
+    restorePrefix: "\x1b[0;001;031m\x1b[10", buffer: tail, outputOffset: removed.length + LIMIT
+  });
+  data("OK");
+  assert.deepEqual(manager.readBuffer(id), {
+    restorePrefix: "\x1b[0;001;031;107m", buffer: tail.slice(2) + "OK", outputOffset: removed.length + LIMIT + 2
+  });
+});
+
 test("a completed OSC/DCS is never replayed; pending metadata and repeated styles stay bounded", () => {
   const state = new TerminalReplayState();
   state.feed("\x1b]52;c;private clipboard\x07\x1b]2;title\x1b\\\x1bPqprivate payload\x1b\\");
@@ -166,17 +212,19 @@ test("snapshot restore metadata does not duplicate a queued live batch or invent
   const fresh = terminal(t);
   const stream = "\x1b[?1049h\x1b[1;31m" + "X".repeat(LIMIT + 30) + MENU;
   data(stream);
-  const writes = [];
+  const writes = [], acknowledgements = [];
   const detach = attachTerminalOutput({
     onData(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+    acknowledgeOutput(sessionId, offset) { acknowledgements.push([sessionId, offset]); },
     readBuffer() { return Promise.resolve(manager.readBuffer(id)); }
-  }, id, (chunk) => writes.push(chunk), assert.fail, () => { throw new Error("invented replay gap"); });
+  }, id, (chunk, parsed) => { writes.push(chunk); parsed?.(); }, assert.fail, () => { throw new Error("invented replay gap"); });
   t.after(detach);
   manager.flushOutput(id, manager.sessions.get(id));
   data("\r\nAFTER");
   manager.flushOutput(id, manager.sessions.get(id));
   await new Promise((resolve) => setImmediate(resolve));
   await write(fresh, writes.join(""));
+  assert.deepEqual(acknowledgements, [[id, stream.length], [id, stream.length + "\r\nAFTER".length]]);
   assert.equal(writes.join("").match(/AFTER/gu)?.length, 1);
   assert.equal(fresh.buffer.active.type, "alternate");
   assert.equal(fresh.buffer.active.getLine(0).getCell(0).isBold() !== 0, true);

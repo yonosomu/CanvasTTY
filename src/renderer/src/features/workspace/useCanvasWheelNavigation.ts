@@ -41,6 +41,7 @@ interface PendingZoom {
 interface UseCanvasWheelNavigationOptions {
   viewport: RefObject<HTMLDivElement | null>;
   settings: AppSettings;
+  browserWheelVisible: boolean;
   cameraRef: MutableRefObject<CameraState>;
   widgetFocusRef: RefObject<CanvasWidgetFocusState>;
   commitCamera(camera: CameraState): void;
@@ -61,6 +62,7 @@ export interface CanvasWheelNavigationController {
 export function useCanvasWheelNavigation({
   viewport,
   settings,
+  browserWheelVisible,
   cameraRef,
   widgetFocusRef,
   commitCamera
@@ -71,6 +73,8 @@ export function useCanvasWheelNavigation({
   const canvasOverrideActiveRef = useRef(false);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const browserWheelVisibleRef = useRef(browserWheelVisible);
+  browserWheelVisibleRef.current = browserWheelVisible;
   const [zooming, setZooming] = useState(false);
   const [zoomGesture] = useState(() => createGestureSettle(setZooming));
   const markZoomGesture = zoomGesture.mark;
@@ -134,8 +138,13 @@ export function useCanvasWheelNavigation({
     panAccumulator.flush();
   }, [panAccumulator]);
 
-  const applyCanvasWheel = useCallback((event: CanvasWheelInput): void => {
-    window.canvasTTY.canvasNavigation.armOwnerWheelSequence(event.clientX, event.clientY);
+  const moveCamera = useCallback((event: CanvasWheelInput, source: "owner" | "browser"): void => {
+    if (window.document.visibilityState === "hidden") return;
+    // A native page can move under a stationary pointer. Refresh ownership
+    // through momentum. Browser relays have already done so in main.
+    if (source === "owner" && browserWheelVisibleRef.current) {
+      window.canvasTTY.canvasNavigation.armOwnerWheelSequence(event.clientX, event.clientY);
+    }
     const intent = canvasWheelIntent(event, event, settingsRef.current);
     if (intent.kind === "pan") {
       zoomAccumulator.flush();
@@ -144,14 +153,36 @@ export function useCanvasWheelNavigation({
       return;
     }
     flushPan();
+    panGesture.end();
     zoomAccumulator.push({ clientX: event.clientX, clientY: event.clientY, factor: intent.factor });
   }, [flushPan, panAccumulator, panGesture, zoomAccumulator]);
 
-  useEffect(() => () => {
-    panAccumulator.dispose();
-    zoomAccumulator.dispose();
-    zoomGesture.dispose();
-    panGesture.dispose();
+  const applyCanvasWheel = useCallback((event: CanvasWheelInput) => moveCamera(event, "owner"), [moveCamera]);
+
+  useEffect(() => {
+    // macOS keeps a hidden window mounted. A pending frame could otherwise
+    // replay the old gesture when the user restores the window from the Dock.
+    const discardFrames = (): void => {
+      panAccumulator.dispose();
+      zoomAccumulator.dispose();
+    };
+    const stop = (): void => {
+      discardFrames();
+      panGesture.end();
+      zoomGesture.end();
+    };
+    const visibilityChanged = (): void => {
+      if (window.document.visibilityState === "hidden") stop();
+    };
+    window.addEventListener("blur", stop);
+    window.document.addEventListener("visibilitychange", visibilityChanged);
+    return () => {
+      window.removeEventListener("blur", stop);
+      window.document.removeEventListener("visibilitychange", visibilityChanged);
+      discardFrames();
+      zoomGesture.dispose();
+      panGesture.dispose();
+    };
   }, [panAccumulator, panGesture, zoomAccumulator, zoomGesture]);
 
   useEffect(() => window.canvasTTY.canvasNavigation.onOverrideState(({ wheelActive, navigationActive }) => {
@@ -240,20 +271,22 @@ export function useCanvasWheelNavigation({
     const element = viewport.current;
     if (!element) return;
     const handleWheel = (event: WheelEvent): void => {
-      routeCanvasWheelEvent(event, {
+      const claimed = routeCanvasWheelEvent(event, {
         focusedWidgetId: widgetFocusRef.current.id,
+        canvasPanActive: panGesture.active,
         captureMode: settingsRef.current.canvasWheelCaptureMode,
         wheelOverrideActive: wheelOverrideActiveRef.current,
         navigationOverrideActive: canvasOverrideActiveRef.current,
         getBounds: () => element.getBoundingClientRect(),
         applyCanvasWheel
       });
+      if (!claimed) panGesture.end();
     };
     element.addEventListener("wheel", handleWheel, { capture: true, passive: false });
     return () => element.removeEventListener("wheel", handleWheel, true);
-  }, [applyCanvasWheel, viewport, widgetFocusRef]);
+  }, [applyCanvasWheel, panGesture, viewport, widgetFocusRef]);
 
-  useEffect(() => window.canvasTTY.browser.onCanvasWheel(applyCanvasWheel), [applyCanvasWheel]);
+  useEffect(() => window.canvasTTY.browser.onCanvasWheel(event => moveCamera(event, "browser")), [moveCamera]);
 
   const zoomBy = useCallback((factor: number): void => {
     zoomAccumulator.flush();

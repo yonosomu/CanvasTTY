@@ -71,6 +71,8 @@ async function createAppSettingsHandlers(update, recheck = async () => ({ availa
   let settingsChangedListener = null;
   const handlers = new Function(
     "useCallback",
+    "pendingLaunchPreferencesRef",
+    "setPendingLaunchPreferences",
     "settingsSaveSequenceRef",
     "minFallbackSettingsSequenceRef",
     "inFlightSettingsSavesRef",
@@ -93,6 +95,8 @@ async function createAppSettingsHandlers(update, recheck = async () => ({ availa
     `${code}; return { persistSettings, recheckAgentClis };`
   )(
     (fn) => fn,
+    { current: null },
+    () => {},
     { current: 0 },
     { current: 0 },
     { current: 0 },

@@ -70,6 +70,15 @@ export function cameraWorldViewport(
   };
 }
 
+/** Reproject an already drawn overview while the camera leaves the content
+ * bounds. Both world rectangles use one uniform scale, regardless of aspect. */
+export function minimapLayerTransform(drawn: SessionBounds, current: SessionBounds): string {
+  const scale = drawn.size.width / current.size.width;
+  const x = (drawn.position.x - current.position.x) * MINIMAP_SURFACE_SIZE.width / current.size.width;
+  const y = (drawn.position.y - current.position.y) * MINIMAP_SURFACE_SIZE.height / current.size.height;
+  return x === 0 && y === 0 && scale === 1 ? "" : `translate(${x}px, ${y}px) scale(${scale})`;
+}
+
 export function minimapPointForBounds(
   bounds: SessionBounds,
   worldBounds: SessionBounds

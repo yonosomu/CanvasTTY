@@ -7,7 +7,9 @@ import { BrowserWindow as Base, dialog as realDialog, shell as realShell } from 
 globalThis.__benchIpc = { terminalDataBytes: 0 };
 export class BrowserWindow extends Base {
   constructor(options = {}) {
-    super({ ...options, show: false, x: -32000, y: -32000, focusable: false, paintWhenInitiallyHidden: true });
+    const webPreferences = process.env.BENCH_GARDEN
+      ? { ...options.webPreferences, backgroundThrottling: false } : options.webPreferences;
+    super({ ...options, webPreferences, show: false, x: -32000, y: -32000, focusable: false, paintWhenInitiallyHidden: true });
     const contents = this.webContents;
     const send = contents.send.bind(contents);
     contents.send = (channel, ...args) => {

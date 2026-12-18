@@ -39,6 +39,7 @@ function folderBasename(path: string): string {
 
 export default function CanvasDuo({
   titlebarSlot,
+  launchSlot,
   fullscreenHud = false,
   windowDialogOpen,
   locale,
@@ -50,6 +51,7 @@ export default function CanvasDuo({
   onVisibilityChange
 }: {
   titlebarSlot: HTMLDivElement | null;
+  launchSlot?: HTMLElement;
   fullscreenHud?: boolean;
   windowDialogOpen: boolean;
   locale: LocaleId;
@@ -489,7 +491,8 @@ export default function CanvasDuo({
       {sharedFullCanvas ? <CanvasHudPanel id="duo-comments" style={{ display: windowDialogOpen ? "none" : undefined }}>
         {chat}
       </CanvasHudPanel> : chat}
-      {fullscreenHud ? <CanvasHudPanel id="duo-launch" style={{ visibility: windowDialogOpen ? "hidden" : undefined }}>
+      {fullscreenHud ? <CanvasHudPanel id="duo-launch" placement={launchSlot}
+        style={{ visibility: windowDialogOpen ? "hidden" : undefined }}>
         {launch}
       </CanvasHudPanel> : titlebarSlot ? createPortal(launch, titlebarSlot) : launch}
 

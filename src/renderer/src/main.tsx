@@ -15,6 +15,7 @@ import "./styles/pixelSkinPackCreator.css";
 import "./styles/mascots.css";
 import "./styles/appSkins.css";
 import "./styles/patterns.css";
+import "./styles/redGarden.css";
 
 const container = document.getElementById("root")!;
 window.addEventListener("error", (event) => {

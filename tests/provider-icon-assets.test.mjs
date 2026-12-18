@@ -14,9 +14,10 @@ test("raster provider marks ship sized for where they are drawn, with a 2x varia
     assert.ok((await stat(new URL(name, directory))).size <= 64 * 1024, `${name} stays small`);
   }
   const icon = await readFile(new URL("../src/renderer/src/components/ProviderIcon.tsx", import.meta.url), "utf8");
-  for (const provider of ["hermes", "codex"]) {
+  for (const provider of ["hermes", "codex", "deepseek"]) {
     assert.match(icon, new RegExp(`import ${provider}Icon from "../assets/providers/${provider}-128.png"`, "u"));
     assert.match(icon, new RegExp(`import ${provider}Icon2x from "../assets/providers/${provider}-256.png"`, "u"));
   }
   assert.match(icon, /srcSet=/u);
+  assert.match(icon, /import freehandIcon from "..\/assets\/icons\/freehand.svg"/u);
 });

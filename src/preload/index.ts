@@ -182,8 +182,12 @@ const api: CanvasTTYApi = {
     list: (provider, cursor) => invoke(IPC.agentChatHistoryList, provider, cursor),
     resume: (provider, id, position) => invoke(IPC.agentChatHistoryResume, provider, id, position)
   },
+  localTools: {
+    list: () => invoke(IPC.localToolsList),
+    start: (tool, cwd, position) => invoke(IPC.localToolsStart, tool, cwd, position)
+  },
   dialog: {
-    pickDirectory: (defaultPath?: string) => invoke(IPC.dialogPickDirectory, defaultPath),
+    pickDirectory: defaultPath => invoke(IPC.dialogPickDirectory, defaultPath),
     pickMedia: () => invoke(IPC.dialogPickMedia)
   },
   media: {

@@ -34,4 +34,7 @@ export function execSync(line, ...rest) {
   if (refusedLine(line)) throw error();
   return real.execSync(line, ...rest);
 }
-export default { ...real, execFile, execFileSync, spawn, spawnSync, exec, execSync };
+// Electron wraps child_process.exec on require(). Return a writable copy to
+// CommonJS callers too, while keeping the same keychain guard on both paths.
+const guarded = { ...real, execFile, execFileSync, spawn, spawnSync, exec, execSync };
+export { guarded as default, guarded as "module.exports" };

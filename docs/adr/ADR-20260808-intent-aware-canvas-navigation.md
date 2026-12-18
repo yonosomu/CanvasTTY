@@ -130,7 +130,7 @@ and actually scrollable HOME lists opt in. This leaves selection free to become 
 |---|---|---|
 | Empty canvas | Canvas | Canvas |
 | Non-focusable or unfocused widget | Canvas | Widget unless normal canvas hit testing applies |
-| Widget publishing `data-canvas-wheel-priority="local"` (the HOME session list) | Widget, focused or not | Widget unless normal canvas hit testing applies |
+| HOME list marked `data-canvas-wheel-list="vertical"` | Local for a new vertical scroll on an overflowing list with no capture, canvas otherwise | Widget unless normal canvas hit testing applies |
 | Focused widget, Off | Widget | Widget |
 | Focused widget, On | Canvas | Widget |
 | Focused widget, Key released | Widget | Widget |
@@ -185,14 +185,11 @@ insert/remove operations across navigation and destruction.
 5. Pinch and `Cmd/Ctrl + scroll` perform focal zoom whenever the canvas owns the event.
 6. Wheel-only capture never owns pointer drag; full override owns wheel and drag.
 7. Only the focused, focusable widget may interrupt canvas wheel input without an override.
-   **Exception recorded 2026-09-14:** an element that publishes `data-canvas-wheel-priority="local"`
-   owns the wheel with no focus precondition. `HomeZone.tsx:297` publishes that attribute on the HOME
-   session list unconditionally, `isPriorityLocalCanvasWheelTarget` (`canvasWidgetFocus.ts:51-54`)
-   reports such a target as focus-owned, and `useCanvasWheelNavigation.ts` feeds that result into
-   `overFocusedWidget`, so the wheel over that list stays local even when nothing was focused. The
-   UI contract records the same exception in its HOME session-list line (`docs/UI_CONTRACT.md:11`)
-   and in its canvas wheel bullet. The priority-local row of the ownership table above carries this
-   rule; the rows before it describe the focus-based policy this invariant states.
+   **HOME exception updated 2026-12-18.** Lists use `data-canvas-wheel-priority="local"`
+   with `data-canvas-wheel-list="vertical"`. A list may start a vertical scroll without
+   focus only when it overflows and there is no explicit capture. An empty or short list,
+   horizontal input, pinch or modifier zoom, and a canvas pan already in progress pass
+   through to the camera. The pan ends after 160 ms of inactivity or on blur.
 8. Ownership is decided before cancellation; camera pan may be frame-coalesced.
 9. Pan preserves both axes and native momentum and adds no inertia.
 10. Modifier-only bindings preserve ordinary application shortcuts.

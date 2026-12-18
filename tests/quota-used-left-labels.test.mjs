@@ -49,13 +49,30 @@ const claudePayload = {
 const visibleText = (html) => html.replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 const attribute = (html, name) => html.match(new RegExp(`${name}="([^"]*)"`))?.[1] ?? "";
 
-const render = (provider, windows, locale) => {
+const render = (provider, windows, locale, garden = false) => {
   const snapshot = { fetchedAt: now, providers: [
     { provider, source: provider === "codex" ? "codex-app-server" : "claude-usage-api", state: "available", checkedAt: now, windows }
   ] };
   const row = selectHomeModel([], snapshot, "ready", now, [provider]).limitRows[0];
-  return renderToStaticMarkup(createElement(LimitRow, { row, locale, now, onOpenSettings() {} }));
+  return renderToStaticMarkup(createElement(LimitRow, { row, locale, now, garden, onOpenSettings() {} }));
 };
+
+test("Red Garden labels remaining quota separately and keeps stale multi-bucket limits actionable", () => {
+  const html = render("codex", normalizeCodexLimits(codexPayload), "ru", true);
+  assert.match(visibleText(html), /осталось 91%.*использовано 9%/);
+  assert.match(html, /clip-path:inset\(0 9% 0 0\)/);
+  const row = {
+    provider: "codex", state: "stale", reason: "refresh-error", window: null,
+    buckets: [0, 100].map(usedPercent => ({
+      id: String(usedPercent), label: `quota-${usedPercent}`,
+      window: { id: String(usedPercent), windowMinutes: null, usedPercent, resetsAt: null }
+    }))
+  };
+  const stale = renderToStaticMarkup(createElement(LimitRow, { row, locale: "en", now, garden: true, onOpenSettings() {} }));
+  assert.match(visibleText(stale), /quota-0 100% left.*quota-100 0% left/);
+  assert.match(stale, /limits-settings-link/);
+  assert.doesNotMatch(stale, /NaN|undefined/);
+});
 
 test("the Codex and Claude normalizers keep 9 % spent as usedPercent 9 (not 91)", () => {
   assert.deepEqual(normalizeCodexLimits(codexPayload).map((window) => window.usedPercent), [9, 9]);

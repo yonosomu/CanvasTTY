@@ -52,9 +52,10 @@ export function isFocusedCanvasWidgetTarget(
   return canvasWidgetTarget(target).focusableWidgetId === focusedWidgetId;
 }
 
-export function isPriorityLocalCanvasWheelTarget(target: EventTarget | null): boolean {
+export function priorityLocalCanvasWheelTarget(target: EventTarget | null): HTMLElement | null {
   return target instanceof Element
-    && target.closest('[data-canvas-wheel-priority="local"]') !== null;
+    ? target.closest<HTMLElement>('[data-canvas-wheel-priority="local"]')
+    : null;
 }
 
 export function acceptsTextInput(target: EventTarget | null): boolean {

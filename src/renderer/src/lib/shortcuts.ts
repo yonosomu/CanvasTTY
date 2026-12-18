@@ -70,6 +70,23 @@ export function isRenameInputTarget(target: EventTarget | null): boolean {
   return isShortcutElement(target) && Boolean(target.closest('[data-terminal-rename="true"]'));
 }
 
+export function collapseShortcutHints(hints: HTMLDetailsElement): HTMLElement {
+  hints.open = false;
+  const trigger = hints.querySelector("summary") ?? hints;
+  trigger.focus({ preventScroll: true });
+  return trigger;
+}
+
+export function handleShortcutHintsEscape(event: KeyboardEvent, hints: HTMLDetailsElement | null): boolean {
+  if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !hints?.open) return false;
+  // A mouse click can leave focus on the HUD document body. Never take Escape from a terminal or editor.
+  if (event.target !== hints.ownerDocument.body && !event.composedPath().includes(hints)) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  collapseShortcutHints(hints);
+  return true;
+}
+
 /**
  * Renderer-owned editing includes terminal surfaces and shortcut recorders: both need Command+C/V/A delivered
  * as keyboard events. The terminal-named focus API also covers these recorder controls. Ordinary fields and plugin

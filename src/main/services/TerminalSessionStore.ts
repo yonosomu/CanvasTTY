@@ -14,6 +14,7 @@ import { isLaunchProfile } from "../../shared/autoMode.ts";
 import { isProviderId } from "../../shared/providerCatalog.ts";
 import { launchEffortProblem, launchModelProblem, type ReasoningEffort } from "../../shared/launchModel.ts";
 import { isValidHermesProfileName } from "./hermesProfiles.ts";
+import { isLocalToolSession, type LocalToolSession } from "../../shared/localTools.ts";
 
 const TERMINAL_SESSION_STORE_VERSION = 2;
 /**
@@ -61,6 +62,7 @@ export interface PersistedTerminalSession {
   effort?: ReasoningEffort;
   /** Hermes profile name (`-p <name>`), when launched into a named profile. */
   hermesProfile?: string;
+  terminalTool?: LocalToolSession;
   /** An isolated session ran since then and its repositories were not audited yet, or a report is still open. */
   gitAuditSince?: number;
 }
@@ -269,6 +271,7 @@ export function persistedTerminalSession(
     lastState,
     ...(lastState !== "running" ? { exitCode: metadata.exitCode } : {}),
     restore: metadata.skipRestore !== true,
+    ...(metadata.terminalTool ? { terminalTool: metadata.terminalTool } : {}),
     ...(extras.options ? { options: structuredClone(extras.options) } : {}),
     ...(extras.environment ? { environment: structuredClone(extras.environment) } : {}),
     ...(extras.environmentChoice && !extras.environment ? { environmentChoice: structuredClone(extras.environmentChoice) } : {}),
@@ -334,6 +337,12 @@ export function normalizePersistedTerminalSessions(candidate: unknown): Persiste
     const environmentChoice = environment ? undefined : normalizeEnvironmentChoice(session.environmentChoice);
     const nestedCodex = session.provider === "terminal" && !environment && !environmentChoice ? normalizeNestedCodex(session.nestedCodex) : undefined;
     if (!environment && session.environmentChoice !== undefined && !environmentChoice) continue;
+    // Older Personal builds stored only the FreeHand id.
+    const rawTool: unknown = session.terminalTool;
+    const terminalTool = rawTool === "freehand" ? { id: "freehand", effort: "default", resume: false } : rawTool;
+    if (terminalTool !== undefined && (!isLocalToolSession(terminalTool) || session.provider !== "terminal"
+      || session.profile !== "normal" || role !== "agent" || parentSessionId || session.ownerPluginId
+      || environment || environmentChoice || nestedCodex || options)) continue;
     sessions.push({
       id: session.id,
       provider: session.provider as ProviderId,
@@ -353,6 +362,7 @@ export function normalizePersistedTerminalSessions(candidate: unknown): Persiste
       lastState,
       ...(lastState !== "running" ? { exitCode } : {}),
       restore: session.restore !== false,
+      ...(terminalTool ? { terminalTool } : {}),
       ...(options ? { options } : {}),
       ...(environment ? { environment } : {}),
       ...(environmentChoice ? { environmentChoice } : {}),

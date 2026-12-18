@@ -573,6 +573,11 @@ export class GhosttyTerminalEngine {
     return textDecoder.decode(this.u8().subarray(ptr, ptr + len));
   }
 
+  /** Derived JS cells only. The canonical screen and scrollback stay in libghostty. */
+  discardRenderCache(): void {
+    this.cachedRows = [];
+  }
+
   /**
    * Synchronizes libghostty-vt RenderState and extracts all viewport rows ready for GPU rendering.
    * Reuses unchanged rows when RenderState reports partial dirty updates.

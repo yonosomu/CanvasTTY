@@ -7,6 +7,7 @@
 //   npx electron-vite build            # the app scenarios measure out/
 //   node scripts/bench-runtime.mjs [--runs 3] [--terminals 8] [--kbps 1024] [--flood-seconds 20]
 //                                  [--micro-only | --app-only | --pan-only] [--json report.json]
+//   node scripts/bench-runtime.mjs --garden [--terminals 5] [--cycles 1] [--no-flowers | --check-wind] [--check-parked]
 import { spawn } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -32,9 +33,21 @@ function options(argv) {
     else if (flag === "--micro-only") result.app = false;
     else if (flag === "--app-only") result.micro = false;
     else if (flag === "--pan-only") { result.micro = false; result.panOnly = true; }
+    else if (flag === "--garden") { result.micro = false; result.garden = true; }
+    else if (flag === "--no-flowers") result.noFlowers = true;
+    else if (flag === "--check-parked") result.checkParked = true;
+    else if (flag === "--check-wind") result.checkWind = true;
+    else if (flag === "--cycles") result.cycles = Number(value());
     else if (flag === "--json") result.json = resolve(value());
     else throw new Error(`Unknown option ${flag}`);
   }
+  if (result.garden && (!result.app || result.panOnly || !Number.isInteger(result.terminals)
+      || result.terminals < 1 || result.terminals > 50 || !Number.isInteger(result.cycles ?? 1)
+      || (result.cycles ?? 1) < 1 || result.cycles > 10)) throw new Error("--garden requires 1–50 terminals and 1–10 cycles");
+  if (!result.garden && (result.cycles !== undefined || result.noFlowers || result.checkParked || result.checkWind)) {
+    throw new Error("--cycles, --no-flowers, --check-wind and --check-parked require --garden");
+  }
+  if (result.checkWind && result.noFlowers) throw new Error("--check-wind requires flowers");
   return result;
 }
 
@@ -103,22 +116,46 @@ async function appRun(settings) {
   const flood = join(work, "flood.mjs");
   cpSync(join(HERE, "flood.mjs"), flood);
   const out = join(userData, "..", `${userData.split("/").at(-1)}-report.json`);
-  writeFileSync(join(userData, "settings.json"), JSON.stringify({ settingsVersion: 21, locale: "en", sessionRestoreMode: "off" }));
+  const garden = settings.garden ? {
+    lastDirectory: work, appSkin: "red-garden", terminalEngine: "ghostty", redGardenWind: true,
+    redGardenFlowers: !settings.noFlowers, canvasBackgroundPaused: false,
+    homeGridSize: { columns: 12, rows: 8 },
+    homeLayout: [
+      { widgetId: "core.limits", column: 0, row: 0, columnSpan: 6, rowSpan: 2 },
+      { widgetId: "core.sessions", column: 6, row: 0, columnSpan: 6, rowSpan: 6 },
+      { widgetId: "core.clock", column: 0, row: 2, columnSpan: 6, rowSpan: 4 },
+      { widgetId: "core.launcher", column: 0, row: 6, columnSpan: 10, rowSpan: 2 },
+      { widgetId: "core.settings", column: 10, row: 6, columnSpan: 2, rowSpan: 2 }
+    ],
+    useScrollWheelToZoom: false, invertCanvasWheel: false
+  } : {};
+  writeFileSync(join(userData, "settings.json"), JSON.stringify({ settingsVersion: 21, locale: "en", sessionRestoreMode: "off", ...garden }));
   const { home, env } = isolatedEnvironment({
+    CANVASTTY_USER_DATA_DIR: userData,
     BENCH_ROOT: ROOT, BENCH_OUT: out, BENCH_USERDATA: userData, BENCH_WORK: work,
     BENCH_NODE: process.execPath, BENCH_FLOOD: flood, BENCH_KBPS: String(settings.kbps),
     BENCH_TERMINALS: String(settings.terminals), BENCH_FLOOD_SECONDS: String(settings.floodSeconds),
-    BENCH_PAN_ONLY: settings.panOnly ? "1" : "0"
+    BENCH_PAN_ONLY: settings.panOnly ? "1" : "0",
+    BENCH_GARDEN: settings.garden ? (settings.noFlowers ? "off" : "on") : "",
+    BENCH_CHECK_PARKED: settings.checkParked ? "1" : "0",
+    BENCH_CHECK_WIND: settings.checkWind ? "1" : "0",
+    BENCH_CYCLES: String(settings.cycles ?? 1)
   });
   let report;
   try {
     let exit = null;
-    await run(electron, [join(HERE, "app")], env, 240_000 + settings.floodSeconds * 1000).catch((error) => { exit = error; });
-    report = readTrial(out, { exitError: exit, requiredNumbers: [
+    const timeout = settings.garden ? 120_000 + (settings.cycles ?? 1) * 90_000 : 240_000 + settings.floodSeconds * 1000;
+    await run(electron, [join(HERE, "app")], env, timeout).catch((error) => { exit = error; });
+    report = readTrial(out, { exitError: exit, requiredNumbers: settings.garden ? [
+      "readyAfterMs", "scenarios.launch.medianMs", "scenarios.growing.frames", "scenarios.mature.frames",
+      "scenarios.mature.dispatchP95Ms", "scenarios.closed.rssMb.electron",
+      ...(settings.checkWind ? ["scenarios.rest.rssMb.electron"] : []),
+      ...(settings.checkParked ? ["pf06.releaseMs", "pf06.returnMs"] : [])
+    ] : [
       "readyAfterMs", "scenarios.pan.moves", "scenarios.pan.commits", "scenarios.pan.rendererMsPerMove.task",
       ...(!settings.panOnly ? ["idle", "terminals", "flood", "after"].map((name) => `scenarios.${name}.rssMb.total`) : [])
     ] });
-    if (!settings.panOnly && settings.terminals > 0 && !(report.scenarios?.flood?.terminalDataToRendererMb > 0)) {
+    if (!settings.garden && !settings.panOnly && settings.terminals > 0 && !(report.scenarios?.flood?.terminalDataToRendererMb > 0)) {
       invalidateTrial(report, "the flood delivered no terminal output to the renderer");
     }
     return report;
@@ -183,6 +220,9 @@ function table(result) {
   }
   if (scenarios.flood?.terminalDataToRendererMb !== undefined) lines.push(`flood      terminal:data to renderer ${scenarios.flood.terminalDataToRendererMb} Mi UTF-16 code units`);
   if (scenarios.pan) lines.push(`pan        ${JSON.stringify(scenarios.pan)}`);
+  if (scenarios.launch) for (const phase of ["home", "rest", "launch", "growing", "growthAtRest", "mature", "closed"]) {
+    if (scenarios[phase]) lines.push(phase + " " + JSON.stringify(scenarios[phase]));
+  }
   if (result.micro) lines.push(`micro      ${JSON.stringify(result.micro)}`);
   if (result.bundle) lines.push(`bundle     ${JSON.stringify(result.bundle)}`);
   return lines.join("\n");

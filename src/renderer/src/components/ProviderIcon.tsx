@@ -1,5 +1,9 @@
 import type { ProviderId } from "../../../shared/contracts";
+import type { LocalToolId } from "../../../shared/localTools";
 import terminalIcon from "../assets/icons/lucide/square-terminal.svg";
+import freehandIcon from "../assets/icons/freehand.svg";
+import deepseekIcon from "../assets/providers/deepseek-128.png";
+import deepseekIcon2x from "../assets/providers/deepseek-256.png";
 import claudeIcon from "../assets/providers/claude.svg";
 import codexIcon from "../assets/providers/codex-128.png";
 import codexIcon2x from "../assets/providers/codex-256.png";
@@ -17,11 +21,13 @@ import devinIcon from "../assets/providers/devin.ico";
 import antigravityIcon from "../assets/providers/antigravity.ico";
 
 interface ProviderIconProps {
-  provider: ProviderId;
+  provider: ProviderId | LocalToolId;
   size?: "small" | "medium" | "large";
 }
 
 const PROVIDER_ASSETS = {
+  freehand: freehandIcon,
+  deepseek: deepseekIcon,
   codex: codexIcon,
   claude: claudeIcon,
   qwen: qwenIcon,
@@ -42,6 +48,7 @@ const PROVIDER_ASSETS = {
  * icon is drawn (the home launcher at the canvas's maximum zoom, default UI scale) is about 125 CSS px.
  */
 const PROVIDER_ASSETS_2X: Partial<Record<keyof typeof PROVIDER_ASSETS, string>> = {
+  deepseek: deepseekIcon2x,
   codex: codexIcon2x,
   hermes: hermesIcon2x
 };

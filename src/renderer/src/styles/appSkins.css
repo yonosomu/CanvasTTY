@@ -661,7 +661,7 @@
 
 .app-skin-choices {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.65rem;
 }
 
@@ -823,6 +823,16 @@
 .app-skin-preview[data-preview-skin="midnight"] .app-skin-preview__line--accent {
   background: #38bdf8;
 }
+
+.app-skin-preview[data-preview-skin="red-garden"] {
+  background: #0a080b url("../assets/red-garden/garden.svg") center bottom / cover no-repeat;
+}
+.app-skin-preview[data-preview-skin="red-garden"] .app-skin-preview__chrome { background: #30101c; }
+.app-skin-preview[data-preview-skin="red-garden-light"] {
+  background: #fff5f1 url("../assets/red-garden/garden.svg") center bottom / cover no-repeat;
+}
+.app-skin-preview[data-preview-skin="red-garden-light"] .app-skin-preview__chrome { background: #f2cdd2; }
+.app-skin-preview[data-preview-skin|="red-garden"] .app-skin-preview__body { visibility: hidden; }
 
 /* ==========================================================================
    8. Responsive and Accessibility Rules

@@ -1,16 +1,29 @@
-import type { AgentProviderId, AppSettings } from "../../../../shared/contracts";
+import { useEffect, useState } from "react";
+import type { AgentProviderId, AppSettings, LocalTool } from "../../../../shared/contracts";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { UiIcon } from "../../components/UiIcon";
 import { t } from "../../lib/i18n";
 import { homeLauncherColumnCount, PROVIDERS, resolveHomeLauncherProviders } from "../../lib/providers";
-export default function HomeLauncherDock({ settings, onOpenTerminal, onOpenAgent, onOpenBrowser, onOpenExplorer }: {
+
+export default function HomeLauncherDock({ settings, onOpenTerminal, onOpenAgent, onOpenBrowser, onOpenExplorer, onOpenLocalTool }: {
   settings: AppSettings; onOpenTerminal(): void; onOpenAgent(provider: AgentProviderId): void; onOpenBrowser(): void; onOpenExplorer(): void;
+  onOpenLocalTool?(tool: LocalTool): void;
 }): React.JSX.Element {
   const locale = settings.locale, launcherProviders = resolveHomeLauncherProviders(settings);
+  const [tools, setTools] = useState<LocalTool[]>([]);
+  const local = Boolean(onOpenLocalTool);
+  useEffect(() => {
+    if (!local) return;
+    let active = true;
+    void window.canvasTTY.localTools.list().then(items => {
+      if (active) setTools(items);
+    }).catch(() => { /* The local workspace may have been shared while listing. */ });
+    return () => { active = false; };
+  }, [local]);
   return (
         <section
           className="tile launcher-dock"
-          style={{ "--launcher-columns": homeLauncherColumnCount(launcherProviders) } as React.CSSProperties}
+          style={{ "--launcher-columns": homeLauncherColumnCount(launcherProviders) + (local ? tools.length : 0) } as React.CSSProperties}
         >
           <button className="launcher-button launcher-button--terminal" type="button" onClick={() => onOpenTerminal()} title={t(locale, "terminal")}>
             <ProviderIcon provider="terminal" size="large" /><span>{t(locale, "terminal")}</span>
@@ -20,6 +33,17 @@ export default function HomeLauncherDock({ settings, onOpenTerminal, onOpenAgent
               <ProviderIcon provider={provider} size="large" /><span>{PROVIDERS[provider].label}</span>
             </button>
           ))}
+          {onOpenLocalTool && tools.map(tool => {
+            const { id, name } = tool;
+            const hint = locale === "ru" ? "Выбрать проект и запустить в терминале" : "Choose a project and start in a terminal";
+            return (
+              <button type="button" className="launcher-button launcher-button--local" key={id}
+                onClick={() => onOpenLocalTool(tool)} title={`${name} — ${hint}`} aria-label={name}>
+                <ProviderIcon provider={id} size="large" />
+                <span>{id === "deepseek" ? "DeepSeek" : name}</span>
+              </button>
+            );
+          })}
           <button
             className="launcher-button launcher-button--browser"
             type="button"

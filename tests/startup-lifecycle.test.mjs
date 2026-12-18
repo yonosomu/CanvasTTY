@@ -28,14 +28,19 @@ const turn = () => new Promise((resolve) => setImmediate(resolve));
 test("Mac window close keeps the renderer; quit and other platforms still close normally", async () => {
   const source = await readFile(mainPath, "utf8");
   const create = source.slice(source.indexOf("function createWindow"), source.indexOf("function shellWindowGone"));
-  for (const [platform, quitting, hidden] of [["darwin", false, true], ["darwin", true, false], ["linux", false, false], ["win32", false, false]]) {
+  for (const [platform, quitting, hidden, isPersonal = false] of [
+    ["darwin", false, true], ["darwin", true, false], ["linux", false, false], ["win32", false, false],
+    ["darwin", false, true, true], ["darwin", true, false, true]
+  ]) {
     class Window extends EventEmitter {
       hidden = false;
       webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler() {} });
       hide() { this.hidden = true; }
     }
+    const protocols = [];
     const context = {
-      process: { platform,env:{} }, app: { isPackaged: true, setAsDefaultProtocolClient() {} }, BrowserWindow: Window,
+      process: { platform, env: {} }, isPersonal, BrowserWindow: Window,
+      app: { isPackaged: true, setAsDefaultProtocolClient(name) { protocols.push(name); } },
       shutdownRunning: quitting, shutdownComplete: false,
       mainWindow: null, mainWindowClosing: false, appSurfaceReady: false,
       appIcon: null, __dirname: "/tmp", join: (...parts) => parts.join("/"),
@@ -44,6 +49,7 @@ test("Mac window close keeps the renderer; quit and other platforms still close 
     };
     const createWindow = runInNewContext(`${stripTypeScriptTypes(create)}; createWindow`, context);
     const window = createWindow();
+    assert.deepEqual(protocols, isPersonal ? [] : ["canvasduo"], "Personal leaves the original Duo URL handler alone");
     const event = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
     window.emit("close", event);
     assert.equal(event.defaultPrevented, hidden, `${platform}, quitting=${quitting}`);

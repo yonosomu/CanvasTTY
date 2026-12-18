@@ -1,3 +1,4 @@
+import { WindowRoses, type GardenGrowth } from "../home/WindowRoses";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import type {
   FileEntry,
@@ -64,6 +65,7 @@ export interface FileBrowserCardProps {
   locale: LocaleId;
   zoom: number;
   stackIndex: number;
+  garden?: GardenGrowth;
   snapEnabled: boolean;
   getSnapTargets(): readonly SessionBounds[];
   onChooseFolder(): void;
@@ -142,6 +144,7 @@ export function FileBrowserCard({
   locale,
   zoom,
   stackIndex,
+  garden,
   snapEnabled,
   getSnapTargets,
   onChooseFolder,
@@ -448,7 +451,8 @@ export function FileBrowserCard({
 
   const effectiveError = pathError ?? error;
 
-  return (
+  return <>
+    <WindowRoses position={position} size={size} garden={garden} id={filesCanvasWidgetId(cardId)} />
     <article
       className={`file-browser-card ${summaryMode ? "file-browser-card--summary" : ""} ${groupSelected ? "file-browser-card--selected" : ""}`}
       data-interactive="true"
@@ -735,7 +739,7 @@ export function FileBrowserCard({
         />
       ))}
     </article>
-  );
+  </>;
 
   function renderViewer(): React.JSX.Element {
     if (rootUnavailable) {

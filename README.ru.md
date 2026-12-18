@@ -64,6 +64,7 @@ npm run dev
 | [Оркестрация и изоляция агентов (англ.)](docs/agent-orchestration.md) | [Встроенный skill оркестратора](agent/orchestrator/SKILL.md) |
 | [Установка, релизы и локальные данные](docs/installing-and-security.ru.md) | [Политика безопасности](SECURITY.ru.md) |
 | [Архитектура](docs/ARCHITECTURE.ru.md) | [UI-контракт](docs/UI_CONTRACT.ru.md) |
+| [Спецификации проекта](spec/overview.md) | [План работ](docs/plan.md) · [Реестр проверок](docs/verification.md) |
 | [Разработка runtime-плагинов](docs/plugins.ru.md) | [Типы SDK плагинов](docs/plugin-api.d.ts) |
 | [История изменений](CHANGELOG.ru.md) | [Лицензия MIT](LICENSE) |
 

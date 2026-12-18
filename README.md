@@ -64,6 +64,7 @@ npm run dev
 | [Agent orchestration and isolation](docs/agent-orchestration.md) | [Bundled orchestration skill](agent/orchestrator/SKILL.md) |
 | [Install, releases, and local data](docs/installing-and-security.md) | [Security policy](SECURITY.md) |
 | [Architecture](docs/ARCHITECTURE.md) | [UI contract](docs/UI_CONTRACT.md) |
+| [Project specifications (Russian)](spec/overview.md) | [Plan](docs/plan.md) · [Verification matrix](docs/verification.md) (Russian) |
 | [Runtime plugin authoring](docs/plugins.md) | [Typed plugin SDK](docs/plugin-api.d.ts) |
 | [Changelog](CHANGELOG.md) | [MIT license](LICENSE) |
 

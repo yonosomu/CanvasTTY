@@ -28,7 +28,8 @@ export function minimapContentEqual(previous: MinimapContent, next: MinimapConte
       left.id === right.id && left.color === right.color && boundsEqual(left, right)
     ))
     && sameItems(previous.sessions, next.sessions, (left, right) => (
-      left.id === right.id && left.provider === right.provider && boundsEqual(left, right)
+      left.id === right.id && left.provider === right.provider
+        && left.terminalTool?.id === right.terminalTool?.id && boundsEqual(left, right)
     ))
     && sameItems(previous.stickyNotes, next.stickyNotes, sameWindow)
     && sameItems(previous.materials, next.materials, sameWindow)

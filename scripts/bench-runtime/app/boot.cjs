@@ -112,6 +112,7 @@ const PAN_MOVES = 300;
 const perMove = (after, before, moves) => Object.fromEntries(Object.keys(after).map((key) => [key, Math.round((after[key] - before[key]) / moves * 100) / 100]));
 
 async function scenarios(win) {
+  if (app.getPath("userData") !== env.BENCH_USERDATA) throw Error("app did not keep its temporary profile");
   const js = (code) => win.webContents.executeJavaScript(code);
   win.webContents.debugger.attach("1.3");
   await win.webContents.debugger.sendCommand("Performance.enable", { timeDomain: "threadTicks" });
@@ -129,6 +130,22 @@ async function scenarios(win) {
     await wait(250);
   }
   report.readyAfterMs = Date.now() - started;
+  if (env.BENCH_GARDEN) {
+    const resources = async () => {
+      const { metrics } = await win.webContents.debugger.sendCommand("Performance.getMetrics");
+      const electron = new Set(app.getAppMetrics().map(m => m.pid));
+      return {
+        eventListeners: metrics.find(m => m.name === "JSEventListeners")?.value,
+        outputListeners: require("electron").ipcMain.listenerCount("terminal:output-parsed"),
+        otherChildren: [...processTree().keys()].filter(pid => !electron.has(pid)).length
+      };
+    };
+    await require("./garden.cjs")({ js, report, sample, wait, terminals, resources, times: () => rendererTimes(win) });
+    if (env.BENCH_CHECK_PARKED === "1") {
+      await require("./parked-ghostty.cjs")({ win, js, report, wait });
+    }
+    return;
+  }
   // --pan-only: cards and the pan, without the timed load scenarios.
   const panOnly = env.BENCH_PAN_ONLY === "1";
   await wait(panOnly ? 2000 : 8000);
@@ -210,7 +227,7 @@ app.whenReady().then(() => {
   }, 3000);
 });
 import(pathToFileURL(join(MAIN, "index.js")).href).catch((error) => {
-  report.errors.push(`main import: ${error.message}`);
+  report.errors.push(`main import: ${error.stack ?? error.message}`);
   save();
   app.exit(9);
 });

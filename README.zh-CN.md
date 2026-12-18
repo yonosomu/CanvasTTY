@@ -64,6 +64,7 @@ npm run dev
 | [智能体编排与隔离（英文）](docs/agent-orchestration.md) | [内置编排 skill](agent/orchestrator/SKILL.md) |
 | [安装、发布与本地数据](docs/installing-and-security.zh-CN.md) | [安全策略](SECURITY.zh-CN.md) |
 | [架构](docs/ARCHITECTURE.zh-CN.md) | [UI 契约](docs/UI_CONTRACT.zh-CN.md) |
+| [项目规格说明（俄文）](spec/overview.md) | [工作计划](docs/plan.md) · [验证记录](docs/verification.md)（俄文） |
 | [运行时插件开发](docs/plugins.zh-CN.md) | [插件 SDK 类型](docs/plugin-api.d.ts) |
 | [更新日志](CHANGELOG.zh-CN.md) | [MIT 许可证](LICENSE) |
 

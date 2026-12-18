@@ -57,6 +57,7 @@
     "build:browser-gestures": "node scripts/build-browser-gestures.mjs",
     "smoke:browser:editor": "node scripts/smoke-browser-editor.mjs",
     "package:live-home": "node scripts/package-live-home-lab.mjs",
+    "package:personal": "VITE_BUILD_CHANNEL=LOCAL VITE_APP_NAME='CanvasTTY Personal' npm run build && electron-builder --dir --mac --arm64 --publish never --config electron-builder.personal.cjs",
     "smoke:live-skins": "node scripts/smoke-live-skins.mjs",
     "smoke:live-terminal-presets": "node scripts/smoke-live-terminal-presets.mjs",
     "smoke:wallpaper-workshop": "node scripts/smoke-wallpaper-workshop.mjs",

@@ -118,6 +118,7 @@ configureCanvasLinkStartup(app);
 const isLocalHomeLab = app.isPackaged && ["CanvasTTY Live Home Lab", "canvastty-live-home-lab"].includes(app.getName());
 const isLocalV2Lab = app.isPackaged && ["CanvasTTY 2.0 Alpha", "canvastty-v2-alpha"].includes(app.getName());
 const isLocalLab = isLocalHomeLab || isLocalV2Lab;
+const isPersonal = app.isPackaged && ["CanvasTTY Personal", "canvastty-personal"].includes(app.getName());
 if (isLocalLab && process.platform === "darwin" && !process.env.CANVASTTY_USER_DATA_DIR) {
   const appBundle = dirname(dirname(dirname(process.execPath)));
   // Outside electron-builder's mac-arm64 output: rebuilding must preserve media/timers.
@@ -129,6 +130,8 @@ if (process.env.CANVASTTY_USER_DATA_DIR) {
   if (!isAbsolute(process.env.CANVASTTY_USER_DATA_DIR)) throw new Error("CANVASTTY_USER_DATA_DIR must be absolute");
   app.setPath("userData", process.env.CANVASTTY_USER_DATA_DIR);
   delete process.env.CANVASTTY_USER_DATA_DIR;
+} else if (isPersonal) {
+  app.setPath("userData", join(app.getPath("appData"), "canvastty-personal"));
 } else if (!app.isPackaged) {
   // Keep unpackaged dev builds in a dedicated persistent profile separate from release CanvasTTY.
   app.setPath("userData", join(app.getPath("appData"), "CanvasTTY-Dev"));
@@ -297,7 +300,7 @@ function createWindow(): BrowserWindow {
     }
   });
   mainWindow = window;
-  if (app.isPackaged && !process.env.CANVASTTY_DUO_LAB_OUTPUT) app.setAsDefaultProtocolClient("canvasduo");
+  if (app.isPackaged && !isPersonal && !process.env.CANVASTTY_DUO_LAB_OUTPUT) app.setAsDefaultProtocolClient("canvasduo");
   markMainBoot("windowCreated");
   observeMainWindowState?.(window);
   appSurfaceReady = false;
@@ -1093,7 +1096,7 @@ async function initializeServices(ipc: IpcRegistrar): Promise<void> {
   };
   ipc.handle(IPC.evenG2State, event => { assertCompanionSender(event); return evenG2!.state(); });
   ipc.handle(IPC.evenG2Command, async (event, command) => { assertCompanionSender(event); return evenG2!.command(command); });
-  const manuallyInstalled = isLocalLab || !app.isPackaged || (process.platform === "win32" && Boolean(process.env.PORTABLE_EXECUTABLE_FILE));
+  const manuallyInstalled = isLocalLab || isPersonal || !app.isPackaged || (process.platform === "win32" && Boolean(process.env.PORTABLE_EXECUTABLE_FILE));
   let updateAdapter: UpdateAdapter;
   if (manuallyInstalled || (process.platform === "darwin" && process.arch !== "arm64")) {
     updateAdapter = new ManualReleaseAdapter();
@@ -1141,7 +1144,7 @@ async function initializeServices(ipc: IpcRegistrar): Promise<void> {
       installedLocale = locale;
     };
   }
-  if (app.isPackaged && !isLocalLab) {
+  if (app.isPackaged && !isLocalLab && !isPersonal) {
     updateTimer = setTimeout(() => {
       if (update.status().type !== "idle") return;
       void update.check().catch(error => console.warn("Automatic update check failed:", error));

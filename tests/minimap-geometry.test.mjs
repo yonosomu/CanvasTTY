@@ -6,6 +6,7 @@ import {
   cameraWorldViewport,
   minimapCameraForPointerDrag,
   minimapAreaForBounds,
+  minimapLayerTransform,
   minimapPixelArea,
   minimapEdgePointForBounds,
   minimapPointForBounds,
@@ -13,12 +14,76 @@ import {
   minimapWorldPoint
 } from "../src/renderer/src/features/workspace/minimapGeometry.ts";
 import { minimapContentEqual } from "../src/renderer/src/features/workspace/minimapContent.ts";
+import { boundsUnion } from "../src/renderer/src/features/workspace/canvasCameraGeometry.ts";
 
 const home = {
   position: { x: 0, y: 0 },
   size: { width: 1_582, height: 1_062 }
 };
 const viewportSize = { width: 1_400, height: 820 };
+
+// Evaluate the actual transform with origin 0 0, as used by .canvas-minimap__content.
+function layerTransform(drawn, current) {
+  const css = minimapLayerTransform(drawn, current);
+  if (!css) return { x: 0, y: 0, scale: 1 };
+  const match = /^translate\(([^,]+)px,\s*([^,]+)px\) scale\(([^)]+)\)$/.exec(css);
+  assert.ok(match, css);
+  const [x, y, scale] = match.slice(1).map(Number);
+  assert.ok([x, y, scale].every(Number.isFinite) && scale > 0);
+  return { x, y, scale };
+}
+
+test("PF-05: fitting a cached content extent and the live viewport equals fitting every card", () => {
+  for (const count of [1, 5, 20, 50]) {
+    const cards = Array.from({ length: count }, (_, i) => ({
+      position: { x: (i % 10 - 4) * 723.5, y: (Math.floor(i / 10) - 2) * 517.25 },
+      size: { width: 480 + i * 3, height: 310 + i * 5 }
+    }));
+    const objects = [home, ...cards];
+    const extent = boundsUnion(objects);
+    for (const camera of [
+      { x: 0, y: 0, zoom: 1 }, { x: 9_400, y: -250, zoom: 1.35 },
+      { x: -72, y: -6_000, zoom: .2 }, { x: -15_000, y: 7_000, zoom: .75 }
+    ]) {
+      const box = cameraWorldViewport(camera, viewportSize);
+      assert.deepEqual(minimapWorldBounds([extent, box]), minimapWorldBounds([...objects, box]));
+    }
+  }
+});
+
+test("PF-05: live reprojection and click inversion agree through a distant jump and return", () => {
+  const card = { position: { x: -710, y: 510 }, size: { width: 620, height: 440 } };
+  const overview = camera => minimapWorldBounds([home, card, cameraWorldViewport(camera, viewportSize)]);
+  const near = overview({ x: 0, y: 0, zoom: 1 });
+  const far = overview({ x: 85_000, y: -47_000, zoom: .2 });
+  const tall = overview({ x: -100, y: 27_000, zoom: 1.35 });
+  const { width, height } = MINIMAP_SURFACE_SIZE;
+  for (const [drawn, live] of [[near, far], [near, tall], [far, tall], [far, near]]) {
+    const { x, y, scale } = layerTransform(drawn, live);
+    for (const box of [home, card]) {
+      const a = minimapAreaForBounds(box, drawn);
+      const b = minimapAreaForBounds(box, live);
+      for (const fraction of [0, .5, 1]) {
+        const px = x + (a.x + fraction * a.width) * width * scale;
+        const py = y + (a.y + fraction * a.height) * height * scale;
+        assert.ok(Math.abs(px - (b.x + fraction * b.width) * width) < 1e-8);
+        assert.ok(Math.abs(py - (b.y + fraction * b.height) * height) < 1e-8);
+        const target = minimapWorldPoint({ x: px / width, y: py / height }, live);
+        assert.ok(Math.abs(target.x - (box.position.x + box.size.width * fraction)) < 1e-7);
+        assert.ok(Math.abs(target.y - (box.position.y + box.size.height * fraction)) < 1e-7);
+      }
+    }
+    assert.equal(minimapLayerTransform(live, structuredClone(live)), "", "settled layer resets its transform");
+  }
+});
+
+test("PF-05: a translation with unchanged scale keeps both axes and clears on returning", () => {
+  const initial = { position: { x: -100, y: 50 }, size: { width: 1720, height: 1040 } };
+  const shifted = { ...initial, position: { x: -350, y: 165 } };
+  assert.deepEqual(layerTransform(initial, shifted), { x: 25, y: -11.5, scale: 1 });
+  assert.deepEqual(layerTransform(shifted, initial), { x: -25, y: 11.5, scale: 1 });
+  assert.equal(minimapLayerTransform(initial, initial), "");
+});
 
 test("moving minimap rectangle edges stay on physical pixels at fractional display scales", () => {
   for (const ratio of [1, 1.25, 1.5, 2]) {
@@ -204,6 +269,10 @@ test("session activity and text changes do not invalidate the workspace layer", 
     layerOrder: [...scene.layerOrder]
   };
   assert.equal(minimapContentEqual(scene, updated), true);
+
+  const cli = id => ({ ...scene, sessions: [{ ...scene.sessions[0], provider: "terminal", terminalTool: { id } }] });
+  assert.equal(minimapContentEqual(cli("deepseek"), cli("freehand")), false);
+  assert.equal(minimapContentEqual(cli("deepseek"), cli("deepseek")), true);
 
   for (const change of [
     { provider: "hermes" },

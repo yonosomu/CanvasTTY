@@ -87,6 +87,8 @@ import { configuredMode } from "./configuredMode.ts";
 import { envKey, RESERVED_ENV, type LaunchPipeline, type PreparedLaunch } from "./LaunchPipeline.ts";
 import type { EnvironmentRegistry } from "./EnvironmentRegistry.ts";
 import { agentEnvironment, shellEnvironment } from "./ambientProviderKeys.ts";
+import { localToolCommand } from "./localTools.ts";
+import { DEEPSEEK_CARD_SIZE, isLocalToolSession, LOCAL_TOOL_NAMES, type LocalToolSession } from "../../shared/localTools.ts";
 import {
   persistedTerminalSession,
   normalizeNestedCodex,
@@ -354,7 +356,7 @@ export class TerminalManager {
   // merely re-derived state from one the user just caused.
   private emittingFailureOrigin: FailureOrigin | null = null;
   private hermesRootHome = join(homedir(), ".hermes");
-  private readonly startingHermesProfiles = new Map<string, string>();
+  private readonly startingMetadata = new Map<string, SessionMetadata>();
 
   constructor(
     emit: Emit,
@@ -779,10 +781,15 @@ export class TerminalManager {
 
   create(
     request: CreateSessionRequest,
-    control: { captureResult?: boolean; answerCaptureGrantExpiresAt?: number; origin?: LaunchOrigin; ownerPluginId?: string } = {}
+    control: { captureResult?: boolean; answerCaptureGrantExpiresAt?: number; origin?: LaunchOrigin; ownerPluginId?: string; terminalTool?: LocalToolSession } = {}
   ): SessionSnapshot {
     assertCreateRequest(request, this.containment());
     const origin: LaunchOrigin = request.role === "subagent" ? "subagent" : control.origin ?? "person";
+    if (control.terminalTool !== undefined && (!isLocalToolSession(control.terminalTool) || origin !== "person"
+      || request.provider !== "terminal" || request.profile !== "normal" || request.environment
+      || (request.role && request.role !== "agent") || control.ownerPluginId || request.parentSessionId || request.launchOptions)) {
+      throw new LaunchRefusal("Local tools require a user-launched terminal.");
+    }
     if (request.profile === "yolo" && request.provider !== "terminal") {
       // YOLO is the person's decision, made in the launcher for that CLI; nothing else starts it on their behalf.
       if (origin === "subagent") throw new LaunchRefusal("YOLO (bypass) is never given to a subagent.");
@@ -850,11 +857,14 @@ export class TerminalManager {
       revision: 0,
       provider: request.provider,
       profile: request.profile,
-      title: request.title?.trim() || defaultTitle(request.provider, request.cwd, hermesProfile),
+      title: request.title?.trim() || (control.terminalTool
+        ? `${LOCAL_TOOL_NAMES[control.terminalTool.id]} · ${basename(request.cwd) || request.cwd}`
+        : defaultTitle(request.provider, request.cwd, hermesProfile)),
+      ...(control.terminalTool ? { terminalTool: { ...control.terminalTool }, skipRestore: true } : {}),
       titleCustomized: Boolean(request.title?.trim()),
       cwd: request.cwd,
       position: request.position,
-      size: DEFAULT_TERMINAL_SIZE,
+      size: control.terminalTool?.id === "deepseek" ? DEEPSEEK_CARD_SIZE : DEFAULT_TERMINAL_SIZE,
       role,
       ...(request.parentSessionId !== undefined ? { parentSessionId: request.parentSessionId } : {}),
       status: initialSessionStatus(request.provider),
@@ -870,7 +880,7 @@ export class TerminalManager {
     // With launch options, an environment or a launch policy the plugins answer first; the card waits and launches when they do.
     const contributed = (Boolean(launchOptions) || Boolean(environmentChoice) || this.policyApplies(request.provider)) && !awaitMeasuredGrid;
     this.startingModels.set(id, modelChoice);
-    if (hermesProfile) this.startingHermesProfiles.set(id, hermesProfile);
+    this.startingMetadata.set(id, metadata);
     if (request.initialPrompt && request.initialImagePath) {
       this.initialCodexInputs.set(id, { prompt: request.initialPrompt, imagePath: request.initialImagePath });
     }
@@ -884,7 +894,7 @@ export class TerminalManager {
           control.answerCaptureGrantExpiresAt, null, request.parentSessionId);
     } finally {
       this.startingModels.delete(id);
-      this.startingHermesProfiles.delete(id);
+      this.startingMetadata.delete(id);
       this.startingOwners.delete(id);
     }
     setEditorBindings(metadata, launched.nativeEditor);
@@ -894,7 +904,7 @@ export class TerminalManager {
     if (configured) metadata.configuredMode = configured;
 
     const session: ManagedSession = {
-      ...(origin === "person" && request.provider !== "terminal" && !request.resumeThreadId
+      ...(origin === "person" && (request.provider !== "terminal" || control.terminalTool) && !request.resumeThreadId
         ? { projectLaunch: { path: request.cwd, ...(environmentChoice ? { environment: environmentChoice } : {}) } } : {}),
       metadata,
       process: launched.process,
@@ -1774,6 +1784,7 @@ export class TerminalManager {
       revision: 0,
       provider: descriptor.provider,
       profile: descriptor.profile,
+      ...(descriptor.terminalTool ? { terminalTool: descriptor.terminalTool } : {}),
       title: descriptor.title,
       titleCustomized: descriptor.titleCustomized,
       cwd: descriptor.cwd,
@@ -1861,7 +1872,7 @@ export class TerminalManager {
       try {
         this.startingModels.set(descriptor.id, { ...(metadata.model !== undefined ? { model: metadata.model } : {}),
           ...(metadata.effort !== undefined ? { effort: metadata.effort } : {}) });
-        if (metadata.hermesProfile) this.startingHermesProfiles.set(descriptor.id, metadata.hermesProfile);
+        this.startingMetadata.set(descriptor.id, metadata);
         let launched: ReturnType<TerminalManager["spawnProcess"]>;
         try {
           launched = this.spawnProcess(
@@ -1881,7 +1892,7 @@ export class TerminalManager {
           );
         } finally {
           this.startingModels.delete(descriptor.id);
-          this.startingHermesProfiles.delete(descriptor.id);
+          this.startingMetadata.delete(descriptor.id);
         }
         setEditorBindings(metadata, launched.nativeEditor);
         process = launched.process;
@@ -2272,9 +2283,16 @@ export class TerminalManager {
     // included, since its owner drives it) gets only an allowlist (ambientProviderKeys.ts). Every launch builder below
     // reads this, never process.env; what a launch sets explicitly is added on top.
     const delegated = this.isDelegated(id, role);
-    const baseEnvironment = provider === "terminal" && !delegated
+    const metadata = this.sessions.get(id)?.metadata ?? this.startingMetadata.get(id);
+    const tool = metadata?.terminalTool;
+    const baseEnvironment = provider === "terminal" && !delegated && !tool
       ? shellEnvironment(terminalEnvironment())
       : agentEnvironment(terminalEnvironment(), { delegated });
+    if (tool?.id === "deepseek") {
+      // A CanvasTTY instance opened from another TUI must not inherit its session, backend or permissions.
+      for (const key of ["DSH_TUI_RESUME_SESSION", "DSH_TUI_RESUME_BACKEND", "DSH_TUI_BACKEND_HANDOFF",
+        "DSH_TUI_RESUME_RETRY", "DSH_TUI_WORKSPACE_TARGET", "DSH_PERMISSION_MODE"]) delete baseEnvironment[key];
+    }
     // What decides whether Claude's lifecycle hooks may go over HTTP (ClaudeHttpHooks.ts): where and how it runs.
     const claudeHttp = provider === "claude" && providerCli?.state === "available" ? {
       executable: providerCli.executable,
@@ -2284,12 +2302,12 @@ export class TerminalManager {
       args: contribution?.args ?? [],
       cwd
     } : undefined;
-    const shellCli = provider === "terminal" && !environmentWrapped ? this.providerClis.get("codex") : undefined;
+    const shellCli = provider === "terminal" && !environmentWrapped && !tool ? this.providerClis.get("codex") : undefined;
     // Grok and Kimi read their hooks (Kimi also its MCP servers) from their home: the launch's own account home (inside
     // the data folder of the plugin that set it) gets CanvasTTY's temporary configuration there.
     const hookHome = accountHookHome(provider, contribution?.env);
     const accountHome = hookHome !== undefined && hookHome === contribution?.accountHome ? hookHome : undefined;
-    const hermesProfile = this.sessions.get(id)?.metadata.hermesProfile ?? this.startingHermesProfiles.get(id);
+    const hermesProfile = metadata?.hermesProfile;
     const hermesHomeDirectory = this.hermesHomeFor(provider, hermesProfile);
     const agentRuntime = provider === "terminal"
       ? shellCli?.state === "available" ? this.agentRuntime?.prepareShellLaunch?.({ terminalSessionId: id, cli: shellCli, environment: baseEnvironment }) ?? null : null
@@ -2357,7 +2375,8 @@ export class TerminalManager {
       if (provider === "codex" && trustedFolder) providerArgs.push(...codexTrustArguments([trustedFolder]));
       // Plugin arguments follow the core's own and precede the resume selection.
       if (contribution) providerArgs.push(...contribution.args);
-      let launch = resolveTerminalLaunch(provider, profile, providerArgs, {
+      // Start the executable directly. No shell command, queued keystrokes or plugin-supplied flags.
+      let launch = tool ? localToolCommand(tool, cwd) : resolveTerminalLaunch(provider, profile, providerArgs, {
         codexSessionLauncher: this.codexSessionLauncher,
         ...(agentRuntime?.grokAcp ? { grokAcpHelper: agentRuntime.grokAcp.helper } : {}),
         ...(agentRuntime?.kimiAcp ? { kimiAcpHelper: agentRuntime.kimiAcp.helper } : {}),

@@ -290,7 +290,7 @@ export class GhosttyTerminalSurface {
   }
 
   get isRedrawing(): boolean {
-    return Boolean(this.engine?.isSynchronizedOutput() || this.redrawScrollAnchor !== null);
+    return Boolean((this.engine?.isSynchronizedOutput() && !this.syncHoldTimedOut) || this.redrawScrollAnchor !== null);
   }
 
   hasSelection(): boolean {
@@ -328,16 +328,53 @@ export class GhosttyTerminalSurface {
     this.scheduleRender(false);
   }
 
-  setLive(live: boolean): void {
+  setLive(live: boolean, discardFrame = false): void {
+    if (this.disposed) return;
+    // A card can move far away while already suspended by summary mode. Drop
+    // only its own WebGPU/2D backing store and derived rows, never the shared
+    // atlas, the VT, its scrollback, selection or the pending output queue.
+    if (!live && discardFrame && this.canvas.width > 0) {
+      this.hub?.releaseCanvas(this.canvas);
+      this.canvas.width = 0;
+      this.canvas.height = 0;
+      this.lastFrame = null;
+      this.engine?.discardRenderCache();
+    }
     if (this.live === live) return;
     this.live = live;
     if (live) {
       this.resetCursorBlink();
       this.fit();
+      if (this.engine?.isSynchronizedOutput()) this.armSyncDeadline();
       this.scheduleRender(true);
     } else {
       this.stopCursorBlink();
+      if (this.renderRaf !== null) {
+        cancelAnimationFrame(this.renderRaf);
+        this.renderRaf = null;
+      }
+      this.clearSyncDeadline();
     }
+  }
+
+  // The parser can enter DEC 2026 while parked. Re-arm on return so an
+  // interrupted TUI cannot leave the freshly allocated canvas blank forever.
+  private armSyncDeadline(): void {
+    if (!this.live || this.syncHoldTimedOut || this.syncRenderTimer !== null) return;
+    this.syncRenderTimer = window.setTimeout(() => {
+      this.syncRenderTimer = null;
+      if (this.disposed || !this.live) return;
+      this.syncHoldTimedOut = true;
+      if (this.redrawScrollAnchor?.inSync) this.restoreRedrawScrollAnchor();
+      this.scheduleRender(false);
+      this.opts.onViewportOrCursorChange();
+    }, SYNC_RENDER_TIMEOUT_MS);
+  }
+
+  private clearSyncDeadline(): void {
+    if (this.syncRenderTimer === null) return;
+    window.clearTimeout(this.syncRenderTimer);
+    this.syncRenderTimer = null;
   }
 
   setTheme(theme: GhosttyThemeInput, asciiReadable: boolean, readabilityStrength: number): void {
@@ -463,30 +500,19 @@ export class GhosttyTerminalSurface {
 
     // Respect DEC mode 2026 (synchronized output) like standalone Ghostty:
     // pause frame updates until the hold ends or the 1s safety deadline expires.
-    if (isSync) {
-      if (!wasSync) {
-        this.syncHoldTimedOut = false;
-      }
-      if (this.syncRenderTimer === null && !this.syncHoldTimedOut && this.live) {
-        this.syncRenderTimer = window.setTimeout(() => {
-          this.syncRenderTimer = null;
-          this.syncHoldTimedOut = true;
-          if (!this.disposed) {
-            this.scheduleRender(false);
-            this.opts.onViewportOrCursorChange();
-          }
-        }, SYNC_RENDER_TIMEOUT_MS);
-      }
+    if (!isSync || !wasSync) this.syncHoldTimedOut = false;
+    if (isSync && !this.syncHoldTimedOut) {
+      this.armSyncDeadline();
     } else {
-      this.syncHoldTimedOut = false;
-      if (this.syncRenderTimer !== null) {
-        window.clearTimeout(this.syncRenderTimer);
-        this.syncRenderTimer = null;
-      }
+      this.clearSyncDeadline();
+      // A stalled TUI can clear scrollback after its only sync deadline fired.
+      // No timer remains to release that new anchor or draw subsequent output.
+      if (this.redrawScrollAnchor?.inSync) this.restoreRedrawScrollAnchor();
       if (this.redrawScrollAnchor) {
         this.deferNonSyncRedraw();
         return;
       }
+      if (!this.live) return;
       this.scheduleRender(false);
       this.opts.onViewportOrCursorChange();
     }
@@ -666,6 +692,8 @@ export class GhosttyTerminalSurface {
   }
 
   private syncCanvasSize(cols: number, rows: number): void {
+    // Async WASM initialization or a backend recovery may finish while hidden.
+    if (!this.live) return;
     const widthPx = cols * this.metrics.cellWidthPx;
     const heightPx = rows * this.metrics.cellHeightPx;
     if (this.canvas.width !== widthPx || this.canvas.height !== heightPx) {
@@ -1749,10 +1777,7 @@ export class GhosttyTerminalSurface {
     this.disposed = true;
     this.stopCursorBlink();
     this.stopSelectionAutoScroll();
-    if (this.syncRenderTimer !== null) {
-      window.clearTimeout(this.syncRenderTimer);
-      this.syncRenderTimer = null;
-    }
+    this.clearSyncDeadline();
     if (this.wheelIdleTimer !== null) {
       window.clearTimeout(this.wheelIdleTimer);
       this.wheelIdleTimer = null;

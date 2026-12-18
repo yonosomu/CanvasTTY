@@ -11,7 +11,8 @@ test("local links in repository documentation resolve", async () => {
     ...await markdownIn(root, false, (name) => (
       name.startsWith("README") || name.startsWith("SECURITY") || name.startsWith("CHANGELOG")
     )),
-    ...await markdownIn(resolve(root, "docs"), true)
+    ...await markdownIn(resolve(root, "docs"), true),
+    ...await markdownIn(resolve(root, "spec"), true)
   ];
   const broken = [];
 
@@ -35,6 +36,16 @@ test("local links in repository documentation resolve", async () => {
   }
 
   assert.deepEqual(broken, []);
+});
+
+test("each project scenario has one specification and one verification row", async () => {
+  const ids = text => Array.from(text.matchAll(/^\|\s*([A-Z]+-\d+)\s*\|/gm), match => match[1]);
+  const specs = await markdownIn(resolve(root, "spec"), true);
+  const scenarios = (await Promise.all(specs.map(async path => ids(await readFile(path, "utf8"))))).flat();
+  const verified = ids(await readFile(resolve(root, "docs/verification.md"), "utf8"));
+  assert.ok(scenarios.length > 0);
+  assert.equal(new Set(scenarios).size, scenarios.length, "each scenario ID belongs to one module");
+  assert.deepEqual(verified.sort(), scenarios.sort(), "check for missing, repeated or unknown scenario IDs");
 });
 
 async function markdownIn(directory, recursive, include = () => true) {

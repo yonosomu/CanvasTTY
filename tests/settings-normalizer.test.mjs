@@ -168,6 +168,27 @@ test("appearance shortcut migration frees F8 without replacing customized bindin
   }
 });
 
+test("Garden palettes survive restart and retain the same independent flags and layout after classic", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "canvastty-garden-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const original = new SettingsStore(dir, "ru", "darwin");
+  const initial = await original.load();
+  await original.update({ appSkin: "red-garden", redGardenWind: false, redGardenFlowers: true });
+  let expected = "red-garden";
+  for (const next of ["red-garden-light", "classic", "red-garden"]) {
+    const fresh = new SettingsStore(dir, "ru", "darwin");
+    const read = await fresh.load();
+    assert.equal(read.appSkin, expected);
+    assert.equal(read.redGardenWind, false);
+    assert.equal(read.redGardenFlowers, true);
+    assert.deepEqual(read.homeLayout, initial.homeLayout);
+    assert.deepEqual(read.homeGridSize, initial.homeGridSize);
+    assert.equal(read.palette, initial.palette);
+    await fresh.update({ appSkin: next });
+    expected = next;
+  }
+});
+
 test("the classic clock is the default and only a new profile receives the clock design offer", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "canvastty-clock-design-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -468,10 +489,15 @@ test("canvas backgrounds migrate once and persist independently of terminal bord
 });
 
 test("application skin accepts supported choices and rejects unknown values", () => {
-  for (const skin of ["classic", "atelier", "signal", "greenhouse", "midnight"]) {
+  for (const skin of ["classic", "atelier", "signal", "greenhouse", "midnight", "red-garden", "red-garden-light"]) {
     assert.equal(normalizeSettings({ appSkin: skin }, fallback).appSkin, skin);
   }
   assert.equal(normalizeSettings({ appSkin: "unknown" }, fallback).appSkin, "classic");
+  const garden = normalizeSettings({ appSkin: "red-garden", redGardenWind: false, redGardenFlowers: false }, fallback);
+  assert.equal(garden.redGardenWind, false);
+  assert.equal(garden.redGardenFlowers, false);
+  assert.equal(normalizeSettings({ redGardenWind: "no" }, fallback).redGardenWind, true);
+  assert.equal(normalizeSettings({ redGardenFlowers: null }, fallback).redGardenFlowers, true);
 });
 
 test("terminal border skin persists across settings reload", async () => {

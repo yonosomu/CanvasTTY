@@ -12,8 +12,10 @@ const windowTimers: GestureTimers = {
 };
 
 export interface GestureSettle {
+  readonly active: boolean;
   /** One step of the gesture: reports it active (once) and restarts the trailing timer. */
   mark(): void;
+  end(): void;
   dispose(): void;
 }
 
@@ -29,22 +31,28 @@ export function createGestureSettle(
 ): GestureSettle {
   let timer: number | null = null;
   let active = false;
+  const end = (): void => {
+    if (!active) return;
+    if (timer !== null) timers.clear(timer);
+    timer = null;
+    active = false;
+    onChange(false);
+  };
   return {
+    get active() { return active; },
+    end,
     mark() {
       if (!active) {
         active = true;
         onChange(true);
       }
       if (timer !== null) timers.clear(timer);
-      timer = timers.set(() => {
-        timer = null;
-        active = false;
-        onChange(false);
-      }, settleMs);
+      timer = timers.set(end, settleMs);
     },
     dispose() {
       if (timer !== null) timers.clear(timer);
       timer = null;
+      active = false;
     }
   };
 }

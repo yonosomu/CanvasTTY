@@ -1,3 +1,4 @@
+import { WindowRoses, type GardenGrowth } from "../home/WindowRoses";
 import {useDuoWorkspace} from "../duo/duoWorkspaceRuntime";
 import {DuoRemoteBrowser} from "../duo/DuoRemoteBrowser";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -41,6 +42,7 @@ interface BrowserCardProps {
   previewAllowed?: boolean;
   remarkPopoverRect?: SessionBounds | null;
   stackIndex: number;
+  garden?: GardenGrowth;
   higherLayers: readonly string[];
   uiScale: number;
   snapEnabled: boolean;
@@ -88,6 +90,7 @@ export function BrowserCard({
   previewAllowed = visible,
   remarkPopoverRect = null,
   stackIndex,
+  garden,
   higherLayers,
   uiScale,
   snapEnabled,
@@ -600,7 +603,8 @@ export function BrowserCard({
     if (shouldActivateCanvasFromClick(focusActivation, 2)) onActivate();
   };
 
-  return (
+  return <>
+    <WindowRoses position={position} size={size} garden={garden} id={browserCanvasWidgetId} />
     <article
       className={`browser-card ${summaryMode ? "browser-card--summary" : ""} ${selected || groupSelected ? "browser-card--selected" : ""}`}
       data-interactive="true"
@@ -855,7 +859,7 @@ export function BrowserCard({
         />
       ))}
     </article>
-  );
+  </>;
 }
 
 function TabFavicon({ tab, large = false }: { tab: BrowserTabSnapshot | null; large?: boolean }): React.JSX.Element {

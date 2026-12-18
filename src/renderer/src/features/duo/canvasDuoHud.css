@@ -23,6 +23,10 @@
 }
 .duo-launch[aria-expanded="true"] { color: var(--text-dark); background: var(--primary); }
 .duo-launch:focus-visible { outline: 2px solid var(--secondary); outline-offset: 2px; }
+.canvas-overlay-slot--bottom-right > [data-browser-hud-slot="duo-launch"] {
+  order: -1;
+}
+/* A shared guest canvas has no local workspace corner to join. */
 .app > [data-browser-hud-slot="duo-launch"] {
   position: fixed;
   right: 1em;

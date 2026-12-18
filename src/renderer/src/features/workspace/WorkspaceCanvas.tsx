@@ -22,6 +22,7 @@ import type {
   HomeWidgetPlacement,
   InstalledPlugin,
   LimitsSnapshot,
+  LocalTool,
   MaterialHandoff,
   MaterialRemark,
   Point,
@@ -36,7 +37,8 @@ import type {
 } from "../../../../shared/contracts";
 import { UiIcon } from "../../components/UiIcon";
 import { t } from "../../lib/i18n";
-import { displayCanvasNavigationBinding, displayShortcutBinding, isRenameInputTarget, isShortcutCaptureTarget, matchesPhysicalOrLayoutKey, matchesShortcut, shouldKeepNativeKeyboardInput } from "../../lib/shortcuts";
+import { collapseShortcutHints, displayCanvasNavigationBinding, displayShortcutBinding, handleShortcutHintsEscape,
+  isRenameInputTarget, isShortcutCaptureTarget, matchesPhysicalOrLayoutKey, matchesShortcut, shouldKeepNativeKeyboardInput } from "../../lib/shortcuts";
 import type { FileBrowserCardProps } from "../files/FileBrowserCard";
 import type { DuoSharedFolder } from "../../../../shared/canvasDuo";
 import { fileCardRuntimeFor, type FileCardRuntimeState } from "../files/fileCardRuntime";
@@ -44,6 +46,9 @@ import { attentionQueuePlacement, attentionSessions } from "../home/attentionQue
 import type { LimitsLoadState } from "../home/homeModel";
 import { homeGridPixelSize, homeLayoutFitsGrid } from "../home/homeLayout";
 import { HomeZone } from "../home/HomeZone";
+import { GardenVines } from "../home/VineLayer";
+import { useReducedGardenMotion } from "../home/WindowRoses";
+import { createVineLayout } from "../home/gardenVines";
 import { SessionFailureDetails, sessionFailureDetails } from "../home/SessionFailureDetails";
 import { sessionStatusLabel } from "../../lib/sessionStatus";
 import { sessionStatusTone } from "../../lib/sessionStatusTone";
@@ -72,7 +77,7 @@ import { CanvasRegionCard } from "./CanvasRegionCard";
 import { CanvasRegionMenu } from "./CanvasRegionMenu";
 import type { CanvasAutoSortState } from "./canvasAutoSortScope";
 import { cameraFittingContent } from "./canvasCameraGeometry";
-import { fixedCameraStore, sceneTransform, summaryScaleForZoom, useCameraSelector, type CameraStore } from "./cameraStore";
+import { fixedCameraStore, sceneTransform, SUMMARY_ZOOM, summaryScaleForZoom, useCameraSelector, type CameraStore } from "./cameraStore";
 import {
   clampCanvasMenuPosition,
   routeCanvasContextMenu,
@@ -234,6 +239,7 @@ interface WorkspaceCanvasProps {
   onOpenShortcutReference(): void;
   onOpenAgent(provider: AgentProviderId, position?: Point): void;
   onOpenTerminal(position?: Point): void;
+  onOpenLocalTool?(tool: LocalTool): void;
   onOpenBrowser(position?: Point): void;
   onOpenExplorer(): void;
   onCancelHomeEdit(): void;
@@ -371,6 +377,7 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): React.JSX.Element 
   const [autoSortMarked, setAutoSortMarked] = useState<ReadonlySet<string>>(EMPTY_MARQUEE_SELECTION);
   const [masterPixelSkinSessionIds, setMasterPixelSkinSessionIds] = useState<ReadonlySet<string>>(() => new Set());
   const overlays = useRef<HTMLDivElement | null>(null);
+  const shortcutHints = useRef<HTMLDetailsElement | null>(null);
   const [remarkPopover, setRemarkPopover] = useState<HTMLDivElement | null>(null);
   const [hudRoot, setHudRoot] = useState<HTMLDivElement | null>(null);
   const attachOverlays = useCallback((element: HTMLDivElement | null) => {
@@ -558,10 +565,24 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): React.JSX.Element 
     ...renderedFileCards.map((card) => ({ id: filesCanvasWidgetId(card.id), bounds: card }))
   ];
 
+  const { columns, rows } = settings.homeGridSize;
   const homeBounds = useMemo((): SessionBounds => ({
     position: { x: 0, y: 0 },
-    size: homeGridPixelSize(settings.homeGridSize)
-  }), [settings.homeGridSize]);
+    size: homeGridPixelSize({ columns, rows })
+  }), [columns, rows]);
+  const gardenLevel = settings.redGardenFlowers && !backgroundsSuspended && !props.sharedWorkspace
+    && (settings.appSkin === "red-garden" || settings.appSkin === "red-garden-light")
+    ? Math.min(5, focusCandidates.length) : 0;
+  const vines = useMemo(() => createVineLayout(homeBounds), [homeBounds]);
+  const reducedGardenMotion = useReducedGardenMotion(gardenLevel > 0);
+  const compactGarden = useCameraSelector(camera, value => gardenLevel > 0 && value.zoom < SUMMARY_ZOOM)
+    || settings.canvasBackgroundPaused || reducedGardenMotion;
+  const garden = useMemo(() => gardenLevel ? {
+    vines,
+    level: gardenLevel,
+    compact: compactGarden,
+    home: { width: homeBounds.size.width, height: homeBounds.size.height }
+  } : undefined, [vines, gardenLevel, compactGarden, homeBounds.size.width, homeBounds.size.height]);
   // Snap targets are built only for the card whose drag or resize starts, from the layout of that moment.
   const snapLayout = useRef<SnapLayout>({ fixed: [], windows: [], byLayer: new Map() });
   snapLayout.current = {
@@ -755,6 +776,7 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): React.JSX.Element 
   const wheelNavigation = useCanvasWheelNavigation({
     viewport,
     settings,
+    browserWheelVisible: browserPreviewAllowed && browser.visible && browser.activeTabId !== null,
     cameraRef,
     widgetFocusRef: focusController.stateRef,
     commitCamera
@@ -1047,6 +1069,7 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): React.JSX.Element 
       return;
     }
     const handleShortcut = (event: KeyboardEvent): void => {
+      if (handleShortcutHintsEscape(event, shortcutHints.current)) return;
       if (activeSessionId !== null
         && (isPixelSkinThemeId(settings.terminalBorderSkin) || isPixelSkinPackId(settings.terminalBorderSkin))
         && shouldTogglePixelSkinMasterView(
@@ -1161,11 +1184,13 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): React.JSX.Element 
       shortcuts={settings.shortcuts}
       locale={settings.locale}
       palette={settings.palette}
+      appSkin={settings.appSkin}
       borderSkin={settings.terminalBorderSkin}
       {...getTerminalBackground(session.id)}
       backgroundsSuspended={backgroundsSuspended}
       skinDetail={settings.terminalSkinDetail}
       camera={fullscreen ? FULLSCREEN_CAMERA : camera}
+      garden={garden}
       stackIndex={fullscreen ? 9999 : canvasLayerZIndex(layerOrder, terminalLayerId(session.id))}
       snapEnabled={!fullscreen && settings.snapToGrid}
       focusActivation={settings.focusActivation}
@@ -1194,6 +1219,10 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): React.JSX.Element 
     />
   );
 
+  const openShortcutReference = (): void => {
+    const hints = shortcutHints.current;
+    if (hints) void openHudDialog(collapseShortcutHints(hints), props.onOpenShortcutReference);
+  };
   const hudPanels: { id: BrowserCanvasHudPanelId; placement: CanvasOverlayPlacement | "top-center" | null; content: React.JSX.Element }[] = [
     {
       id: "remark-reference",
@@ -1276,7 +1305,8 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): React.JSX.Element 
       id: "shortcut-hints",
       placement: settings.showShortcutHints ? settings.shortcutHintsPlacement : null,
       content: (
-        <details className="shortcut-hints" aria-label={t(settings.locale, "keyboardShortcuts")}><summary data-interactive="true">{t(settings.locale, "keyboardShortcuts")}</summary>
+        <details className="shortcut-hints" ref={shortcutHints} aria-label={t(settings.locale, "keyboardShortcuts")}>
+          <summary data-interactive="true">{t(settings.locale, "keyboardShortcuts")}</summary>
           {([["home", "homeShortcut"], ["renameWindow", "renameWindow"], ["closeWindow", "closeWindow"], ["toggleFullscreen", "toggleFullscreen"],
             ["focusUp", "keyboardFocusUp"]] as const).map(([action, label]) => (
             <div key={action}><kbd>{displayShortcutBinding(settings.shortcuts[action], window.canvasTTY.window.isMacOS)}</kbd><span>{t(settings.locale, label)}</span></div>
@@ -1291,7 +1321,7 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): React.JSX.Element 
               <span>{t(settings.locale, "canvasNavigationOverrideHint")}</span></div>
           )}
           <button className="shortcut-hints__more" type="button" data-interactive="true"
-            aria-haspopup="dialog" onClick={(event) => void openHudDialog(event.currentTarget, props.onOpenShortcutReference)}>
+            aria-haspopup="dialog" onClick={openShortcutReference}>
             {t(settings.locale, "viewAllShortcuts")}
             <UiIcon name="app-window" size="1.27em" />
           </button>
@@ -1302,6 +1332,9 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): React.JSX.Element 
   const canvas = (
     <div
       ref={viewport}
+      data-garden-flowers={garden ? (settings.canvasBackgroundPaused || reducedGardenMotion ? "static" : "grow") : undefined}
+      data-garden-compact={garden?.compact || undefined}
+      data-garden-level={garden?.level}
       data-theme-background={themeBackground ?? (packBackground || isWallpaperId(settings.canvasBackground) ? "custom" : undefined)}
       style={themeBackground || packBackground ? { backgroundImage: packBackground && !backgroundMedia?.animated ? `url("${packBackground}")` : undefined, backgroundSize: settings.canvasBackgroundFit ?? "cover" } : undefined}
       className={`workspace pattern-${settings.pattern} ${props.duoCursorEnabled ? "workspace--duo-cursor" : ""} ${pointerNavigation.panning ? "workspace--panning" : ""} ${wheelNavigation.zooming ? "workspace--zooming" : ""} ${wheelNavigation.wheelPanning ? "workspace--wheel-panning" : ""} ${canvasOverrideActive ? "workspace--canvas-override" : ""} ${autoSortMarked.size > 0 ? "workspace--auto-sorting" : ""}`}
@@ -1431,9 +1464,14 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): React.JSX.Element 
           limitsLoadState={limitsLoadState}
           plugins={plugins}
           editing={homeEditing}
+          sharedWorkspace={props.sharedWorkspace}
+          activeSessionId={activeSessionId}
+          backgroundsSuspended={backgroundsSuspended}
+          motionPaused={!browserViewVisible || fullscreenSessionId !== null}
           onOpenSettings={onOpenSettings}
           onOpenAgent={onOpenAgent}
           onOpenTerminal={onOpenTerminal}
+          onOpenLocalTool={props.onOpenLocalTool}
           onOpenBrowser={() => onOpenBrowser()}
           onOpenExplorer={onOpenExplorer}
           onFocusSession={focusSessionFromHome}
@@ -1457,6 +1495,7 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): React.JSX.Element 
           onPluginCanvasWheel={wheelNavigation.applyCanvasWheel}
         />}
         <div className={`workspace__windows ${homeEditing ? "workspace__windows--hidden" : ""}`} aria-hidden={homeEditing}>
+          {garden && surfacesMounted && <GardenVines vines={vines} compact={compactGarden} />}
           {surfacesMounted && renderedSessions
             .map((session) => (
               <PersistentTerminalCardHost key={session.id} fullscreen={fullscreenSessionId === session.id} fullscreenLayer={fullscreenLayer}>
@@ -1476,6 +1515,7 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): React.JSX.Element 
                 locale={settings.locale}
                 palette={settings.palette}
                 camera={camera}
+                garden={garden}
                 stackIndex={canvasLayerZIndex(layerOrder, pluginLayerId(instance.id))}
                 snapEnabled={settings.snapToGrid}
                 sessions={sessions}
@@ -1521,6 +1561,7 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): React.JSX.Element 
               visible={nativeContentVisible}
               previewAllowed={browserPreviewAllowed}
               remarkPopoverRect={popoverRect}
+              garden={garden}
               stackIndex={canvasLayerZIndex(layerOrder, browserLayerId)}
               higherLayers={higherBrowserLayers}
               uiScale={settings.uiScale}
@@ -1590,6 +1631,7 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): React.JSX.Element 
                 quickOpenResults={state.quickOpenResults}
                 quickOpenFocusRequest={fileQuickOpenRequest?.id === card.id ? fileQuickOpenRequest.version : 0}
                 locale={settings.locale}
+                garden={garden}
                 stackIndex={canvasLayerZIndex(layerOrder, filesLayerId(card.id))}
                 snapEnabled={settings.snapToGrid}
                 getSnapTargets={snapTargets.forLayer(filesLayerId(card.id))}

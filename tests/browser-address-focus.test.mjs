@@ -42,7 +42,9 @@ async function fixture(t) {
 test("the first address click after canvas focus does not hand focus to the native page", async (t) => {
   const h = await fixture(t);
   const tree = h.render();
-  tree.props.onPointerDownCapture();
+  const [card] = findAll(tree, node => node.type === "article" && node.props["data-canvas-widget-id"] === "browser");
+  assert.ok(card, "the native browser surface owns pointer capture");
+  card.props.onPointerDownCapture();
   h.address(tree).props.onFocus();
   h.render({ focused: true });
   h.frame();

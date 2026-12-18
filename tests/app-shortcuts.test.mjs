@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   displayCanvasNavigationBinding,
   handleMacNativeSelectAll,
+  handleShortcutHintsEscape,
   isRenameInputTarget,
   isShortcutCaptureTarget,
   matchesPhysicalOrLayoutKey,
@@ -22,6 +23,37 @@ const keyEvent = (key, modifiers = {}) => ({
   metaKey: false,
   shiftKey: false,
   ...modifiers
+});
+
+test("Escape collapses the shortcut HUD and restores its summary, including in its own document", () => {
+  for (const fromBody of [false, true]) {
+    const calls = [];
+    const body = {};
+    const summary = { focus(options) { calls.push(options); } };
+    const hints = { open: true, ownerDocument: { body }, querySelector: name => name === "summary" ? summary : null };
+    const event = keyEvent("Escape", {
+      target: fromBody ? body : summary,
+      composedPath: () => fromBody ? [body] : [summary, hints, body],
+      preventDefault() { calls.push("prevent"); },
+      stopPropagation() { calls.push("stop"); }
+    });
+    assert.equal(handleShortcutHintsEscape(event, hints), true);
+    assert.equal(hints.open, false);
+    assert.deepEqual(calls, ["prevent", "stop", { preventScroll: true }]);
+    assert.equal(handleShortcutHintsEscape(event, hints), false);
+  }
+});
+
+test("shortcut hints leave Escape to focused terminals, editors, other HUD windows and IME", () => {
+  const body = {};
+  const hints = { open: true, ownerDocument: { body } };
+  const elsewhere = keyEvent("Escape", { target: {}, composedPath: () => [{}, body] });
+  for (const event of [elsewhere, { ...elsewhere, target: body, isComposing: true },
+    { ...elsewhere, target: body, defaultPrevented: true }, keyEvent("Enter")]) {
+    assert.equal(handleShortcutHintsEscape(event, hints), false);
+  }
+  assert.equal(handleShortcutHintsEscape(elsewhere, null), false);
+  assert.equal(hints.open, true);
 });
 
 test("captures and matches middle, back, and forward mouse buttons", () => {

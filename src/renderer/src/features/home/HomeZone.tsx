@@ -7,6 +7,7 @@ import type {
   HomeWidgetPlacement,
   InstalledPlugin,
   LimitsSnapshot,
+  LocalTool,
   LocaleId,
   ProviderId,
   SessionSnapshot
@@ -51,8 +52,10 @@ import {
   type HomeLimitRow,
   type LimitsLoadState
 } from "./homeModel";
-import { homeCanvasWidgetId } from "../workspace/canvasWidgetFocus";
+import { homeCanvasWidgetId, terminalCanvasWidgetId } from "../workspace/canvasWidgetFocus";
+import { gardenSelection, redGardenLayout } from "./redGardenLayout";
 
+const RedGarden = lazy(() => import("./RedGarden"));
 const HomeLauncherDock = lazy(() => import("./HomeLauncherDock"));
 const HomeWidgetControls = lazy(() => import("./HomeWidgetControls"));
 
@@ -64,9 +67,14 @@ interface HomeZoneProps {
   limitsLoadState: LimitsLoadState;
   plugins: InstalledPlugin[];
   editing: boolean;
+  sharedWorkspace?: boolean;
+  activeSessionId?: string | null;
+  backgroundsSuspended?: boolean;
+  motionPaused?: boolean;
   onOpenSettings(target?: SettingsDestination): void;
   onOpenAgent(provider: AgentProviderId): void;
   onOpenTerminal(): void;
+  onOpenLocalTool?(tool: LocalTool): void;
   onOpenBrowser(): void;
   onOpenExplorer(): void;
   onFocusSession(session: SessionSnapshot): void;
@@ -109,9 +117,14 @@ export function HomeZone({
   limitsLoadState,
   plugins,
   editing,
+  sharedWorkspace = false,
+  activeSessionId = null,
+  backgroundsSuspended = false,
+  motionPaused = false,
   onOpenSettings,
   onOpenAgent,
   onOpenTerminal,
+  onOpenLocalTool,
   onOpenBrowser,
   onOpenExplorer,
   onFocusSession,
@@ -142,6 +155,10 @@ export function HomeZone({
   const gridRef = useRef(settings.homeGridSize);
   const [draftLayout, setDraftLayout] = useState(settings.homeLayout);
   const [draftGridSize, setDraftGridSize] = useState(settings.homeGridSize);
+  const garden = redGardenLayout(settings.appSkin, draftGridSize, draftLayout, editing, sharedWorkspace);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedIndex = garden ? gardenSelection(home.sessionRows, selectedId, activeSessionId) : -1;
+  const sessionList = useRef<HTMLElement>(null);
   layoutRef.current = draftLayout;
   gridRef.current = draftGridSize;
 
@@ -154,6 +171,22 @@ export function HomeZone({
   }, [settings.homeGridSize]);
 
   useEffect(() => scheduleMinuteTicks(() => setNow(new Date())), []);
+  useEffect(() => setSelectedId(null), [garden]);
+  useEffect(() => {
+    if (activeSessionId) setSelectedId(activeSessionId);
+  }, [activeSessionId]);
+
+  const selectFromCompass = (session: SessionSnapshot): void => {
+    setSelectedId(session.id);
+    const list = sessionList.current;
+    const row = list?.querySelectorAll<HTMLElement>(".usage-row-wrap")[home.sessionRows.indexOf(session)];
+    if (!list || !row) return;
+    const header = list.querySelector("h2")?.offsetHeight ?? 0;
+    if (row.offsetTop < list.scrollTop + header) list.scrollTop = row.offsetTop - header;
+    else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
+    }
+  };
 
   const startLayoutPointer = (
     event: React.PointerEvent<HTMLButtonElement>,
@@ -283,6 +316,9 @@ export function HomeZone({
         <section
           className={`tile agent-overview limits-list ${home.limitRows.length >= 4 ? "limits-list--dense" : ""}`}
           aria-label={t(locale, "modelLimits")}
+          data-wheel-owner={garden ? "local" : undefined}
+          data-canvas-wheel-priority={garden ? "local" : undefined}
+          data-canvas-wheel-list={garden ? (home.limitRows.length ? "vertical" : "empty") : undefined}
           style={{ "--limit-rows": Math.max(home.limitRows.length, 1) } as React.CSSProperties}
         >
           {home.limitRows.length === 0 ? (
@@ -291,7 +327,7 @@ export function HomeZone({
               {t(locale, "noVisibleLimits")}
             </button>
           ) : home.limitRows.map((row) => (
-            <LimitRow onOpenSettings={onOpenSettings} key={row.provider} row={row} locale={locale} now={now.getTime()} />
+            <LimitRow onOpenSettings={onOpenSettings} key={row.provider} row={row} locale={locale} now={now.getTime()} garden={Boolean(garden)} />
           ))}
         </section>
       );
@@ -300,14 +336,17 @@ export function HomeZone({
       return (
         <section
           className="tile usage-list"
+          ref={sessionList}
           data-session-row-colors={settings.sessionRowColorMode}
           data-wheel-owner="local"
           data-canvas-wheel-priority="local"
+          data-canvas-wheel-list={home.sessionRows.length ? "vertical" : "empty"}
           aria-label={t(locale, "activeSessions")}
         >
+          {garden && <h2>{t(locale, "activeSessions")}<span>{String(home.sessionRows.length).padStart(2, "0")}</span></h2>}
           {home.sessionRows.length === 0 ? (
             <div className="home-empty">{t(locale, "noActiveSessions")}</div>
-          ) : home.sessionRows.map((session) => {
+          ) : home.sessionRows.map((session, index) => {
             const statusIcon = sessionStatusIcon(session.status);
             const failureDetails = sessionFailureDetails(session, locale);
             return (
@@ -315,17 +354,32 @@ export function HomeZone({
                 <button
                   className="usage-row"
                   data-session-tone={sessionStatusTone(session.status)}
+                  data-session-status={session.status}
+                  aria-current={garden ? index === selectedIndex : undefined}
+                  data-garden-target={garden ? terminalCanvasWidgetId(session.id) : undefined}
+                  onMouseEnter={garden ? () => setSelectedId(session.id) : undefined}
+                  onFocus={garden ? () => setSelectedId(session.id) : undefined}
                   type="button"
                   onClick={() => onFocusSession(session)}
                   aria-label={`${session.title}, ${sessionStatusLabel(locale, session.status, session.provider)}`}
                   title={failureDetails ? undefined : session.title}
                 >
-                  <ProviderIcon provider={session.provider} size="medium" />
-                  <span className="usage-row__copy">
-                    <strong>{sessionStatusLabel(locale, session.status, session.provider)}</strong>
-                    <span>{session.title}</span>
-                  </span>
-                  {!failureDetails && statusIcon && <UiIcon name={statusIcon} size={24} />}
+                  <ProviderIcon provider={session.terminalTool?.id ?? session.provider} size="medium" />
+                  {garden ? <>
+                    <span className="usage-row__copy">
+                      <strong>{session.titleCustomized ? session.title : session.terminalTool?.id === "deepseek"
+                        ? "DeepSeek" : session.terminalTool?.id === "freehand" ? "FreeHand"
+                          : session.provider === "terminal" ? t(locale, "terminal") : PROVIDERS[session.provider].label}</strong>
+                      <span>{session.cwd.split(/[\\/]/).filter(Boolean).at(-1) || session.title}</span>
+                    </span>
+                    <span className="garden-status">{sessionStatusLabel(locale, session.status, session.provider)}</span>
+                  </> : <>
+                    <span className="usage-row__copy">
+                      <strong>{sessionStatusLabel(locale, session.status, session.provider)}</strong>
+                      <span>{session.title}</span>
+                    </span>
+                    {!failureDetails && statusIcon && <UiIcon name={statusIcon} size={24} />}
+                  </>}
                 </button>
                 {failureDetails && (
                   <SessionFailureDetails details={failureDetails} locale={locale} />
@@ -337,7 +391,7 @@ export function HomeZone({
       );
     }
     if (widgetId === "core.clock") {
-      return <HomeClock locale={locale} now={now} settings={settings} onChange={onSettingsChange}
+      return <HomeClock locale={locale} now={now} settings={settings} garden={Boolean(garden)} onChange={onSettingsChange}
         onEditorPresenceChange={onHomeTimeEditorPresenceChange} />;
     }
     if (widgetId === "core.media") {
@@ -353,11 +407,11 @@ export function HomeZone({
       );
     }
     if (widgetId === "core.launcher") return <Suspense fallback={<section className="tile launcher-dock" />}><HomeLauncherDock settings={settings}
-      onOpenTerminal={onOpenTerminal} onOpenAgent={onOpenAgent} onOpenBrowser={onOpenBrowser} onOpenExplorer={onOpenExplorer} /></Suspense>;
+      onOpenTerminal={onOpenTerminal} onOpenLocalTool={onOpenLocalTool} onOpenAgent={onOpenAgent} onOpenBrowser={onOpenBrowser} onOpenExplorer={onOpenExplorer} /></Suspense>;
     if (widgetId === "core.settings") {
       return (
         <button className="tile settings-button" type="button" onClick={() => onOpenSettings()} aria-label={t(locale, "settings")}>
-          <UiIcon name="settings" size={48} />
+          <UiIcon name="settings" size={garden ? 24 : 48} />
         </button>
       );
     }
@@ -398,6 +452,9 @@ export function HomeZone({
     <section
       ref={homeElement}
       className={`home-zone ${editing ? "home-zone--editing" : ""}`}
+      data-garden={garden}
+      data-garden-flowers={garden ? settings.redGardenFlowers && !backgroundsSuspended : undefined}
+      data-garden-dashboard={garden ? settings.homeClockDesign === "new" : undefined}
       aria-label={t(locale, "homeZone")}
       style={{
         width: homePixels.width,
@@ -406,6 +463,9 @@ export function HomeZone({
         gridTemplateRows: `repeat(${draftGridSize.rows}, ${HOME_GRID_CELL_HEIGHT}px)`
       }}
     >
+      {garden && <Suspense fallback={null}><RedGarden settings={settings} rows={home.sessionRows}
+        index={selectedIndex} paused={motionPaused} suspended={backgroundsSuspended} focusedWidgetId={focusedWidgetId}
+        onChange={onSettingsChange} onSelect={selectFromCompass} onOpen={onFocusSession} /></Suspense>}
       {editing && (
         <>
           <span className="home-zone__boundary-label">
@@ -434,7 +494,7 @@ export function HomeZone({
             data-canvas-widget-id={homeCanvasWidgetId(placement.widgetId)}
             data-canvas-widget-focusable={isFocusableHomeWidget(placement.widgetId, plugins) ? "true" : undefined}
             key={placement.widgetId}
-            style={{
+            style={garden ? undefined : {
               left: placement.column * HOME_GRID_COLUMN_STEP,
               top: placement.row * HOME_GRID_ROW_STEP,
               width: placement.columnSpan * HOME_GRID_COLUMN_STEP - HOME_GRID_GAP,
@@ -465,7 +525,7 @@ function isFocusableHomeWidget(widgetId: string, plugins: readonly InstalledPlug
 }
 
 
-function LimitRow({ row, locale, now, onOpenSettings }: { row: HomeLimitRow; locale: LocaleId; now: number; onOpenSettings(target?: SettingsDestination): void }): React.JSX.Element {
+function LimitRow({ row, locale, now, onOpenSettings, garden }: { row: HomeLimitRow; locale: LocaleId; now: number; garden?: boolean; onOpenSettings(target?: SettingsDestination): void }): React.JSX.Element {
   const providerLabel = PROVIDERS[row.provider].limitsLabel ?? PROVIDERS[row.provider].label;
   const meta = limitMeta(row, locale);
   const stateLabel = row.state === "loading"
@@ -486,6 +546,34 @@ function LimitRow({ row, locale, now, onOpenSettings }: { row: HomeLimitRow; loc
     .join(", ");
 
   const multiBuckets = row.buckets && row.buckets.length > 1 ? row.buckets : null;
+
+  if (garden) {
+    const windows = multiBuckets ?? (row.window ? [{ id: row.window.id, label: "", window: row.window }] : []);
+    return <article className="garden-quota" aria-label={accessibleLabel} title={accessibleLabel}>
+      {windows.map(bucket => {
+        const remaining = Math.min(100, Math.max(0, 100 - bucket.window.usedPercent));
+        return <div key={bucket.id}>
+          <div className="garden-quota__label">
+            <span>{providerLabel} {bucket.label}</span><strong>{limitLeft(bucket.window.usedPercent, locale)}</strong>
+          </div>
+          <span className="garden-quota__bar" aria-hidden="true">
+            <i style={{ clipPath: `inset(0 ${100 - remaining}% 0 0)` }} />
+          </span>
+          <div className="garden-quota__details">
+            <span>{t(locale, "limitUsedPercent").replace("{percent}", formatPercent(bucket.window.usedPercent, locale))}</span>
+            {bucket.window.resetsAt !== null && <span>{formatResetCountdown(bucket.window.resetsAt, now, locale)}</span>}
+          </div>
+        </div>;
+      })}
+      {stateLabel && <div className="garden-quota__state">{!windows.length && <strong>{providerLabel} · </strong>}
+        {stateLabel}
+        {row.state !== "loading" && <button type="button" className="limits-settings-link"
+          onClick={() => onOpenSettings({ section: "agents", label: "homeLimitProviders" })}>
+          {t(locale, "limitsSettingsPath")}
+        </button>}
+      </div>}
+    </article>;
+  }
 
   return (
     <article className={`limit-row limit-row--${row.state}${multiBuckets ? " limit-row--multi" : ""}`} aria-label={accessibleLabel} title={accessibleLabel}>

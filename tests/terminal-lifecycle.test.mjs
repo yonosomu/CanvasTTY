@@ -307,14 +307,14 @@ test("palette changes retheme the live xterm without recreating it", async () =>
   assert.ok(start >= 0 && end > marker);
   const effect = source.slice(start, end + 3);
   const dependencies = effectDependenciesContaining(source, "terminal.options.theme =").split(",").map((value) => value.trim());
-  for (const dependency of ["palette", "pixelSkinTheme", "hasAsciiBackground"]) {
+  for (const dependency of ["palette", "pixelSkinTheme", "hasAsciiBackground", "appSkin"]) {
     assert.ok(dependencies.includes(dependency), `${dependency} must invalidate the theme effect`);
   }
   const theme = source.match(/^function terminalTheme\([\s\S]*?^\}/m)?.[0];
   assert.ok(theme);
   const { code } = await transform(`${theme}\n${effect}`, { loader: "ts", target: "esnext" });
   const renderEffect = new Function("useEffect", "terminalRef", "ghosttySurfaceRef", "palette", "pixelSkinTheme", "hasAsciiBackground",
-    "backgroundReadability", "backgroundReadabilityStrength", code);
+    "backgroundReadability", "backgroundReadabilityStrength", "appSkin", code);
   const refreshes = [];
   const terminal = { options: {}, rows: 24, refresh: (...args) => refreshes.push(args) };
   const terminalRef = { current: terminal };
@@ -331,9 +331,28 @@ test("palette changes retheme the live xterm without recreating it", async () =>
     assert.deepEqual(terminal.options.theme, { background, foreground: "#f7f4ec", cursor, selectionBackground: "#7b789966" });
   }
   assert.deepEqual(refreshes, [[0, 23], [0, 23], [0, 23], [0, 23]]);
+  const ghosttyThemes = [];
+  ghosttySurfaceRef.current = { setTheme: theme => ghosttyThemes.push(theme) };
+  for (const [skin, ascii, background] of [
+    [null, false, "#0d0a0e"], ["pixel:sakura", false, "#00000000"], [null, true, "#00000000"]
+  ]) {
+    renderEffect(callback => callback(), terminalRef, ghosttySurfaceRef, "sage", skin, ascii, true, 86, "red-garden");
+    assert.strictEqual(terminalRef.current, terminal);
+    assert.deepEqual(terminal.options.theme, { background, foreground: "#fff0e8", cursor: "#ff4059", selectionBackground: "#c33c6066" });
+    assert.deepEqual(ghosttyThemes.at(-1), terminal.options.theme);
+  }
+  renderEffect(callback => callback(), terminalRef, ghosttySurfaceRef, "night", null, false, true, 86, "red-garden-light");
+  assert.strictEqual(terminalRef.current, terminal);
+  assert.deepEqual(terminal.options.theme, { background: "#fffbf9", foreground: "#40212e", cursor: "#bf3158", selectionBackground: "#e7628a55" });
+  assert.deepEqual(ghosttyThemes.at(-1), terminal.options.theme);
+  renderEffect(callback => callback(), terminalRef, ghosttySurfaceRef, "night", null, true, true, 86, "red-garden-light");
+  assert.equal(terminal.options.theme.background, "#00000000");
+  assert.equal(ghosttyThemes.at(-1).foreground, "#fff0e8");
+  renderEffect(callback => callback(), terminalRef, ghosttySurfaceRef, "night", null, false, true, 86, "classic");
+  assert.equal(ghosttyThemes.at(-1).background, "#171a24");
   terminalRef.current = null;
   renderEffect((callback) => callback(), terminalRef, ghosttySurfaceRef, "night", null, false, false, 0);
-  assert.equal(refreshes.length, 4, "an unmounted terminal must not refresh");
+  assert.equal(refreshes.length, 10, "an unmounted terminal must not refresh");
 });
 
 test("terminal copy shortcuts write the xterm selection without reaching the PTY", async () => {

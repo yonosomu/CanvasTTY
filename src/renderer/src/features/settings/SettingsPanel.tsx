@@ -2726,7 +2726,9 @@ function AppSkinChoices({
     ["atelier", "appSkinAtelier"],
     ["signal", "appSkinSignal"],
     ["greenhouse", "appSkinGreenhouse"],
-    ["midnight", "appSkinMidnight"]
+    ["midnight", "appSkinMidnight"],
+    ["red-garden", "appSkinRedGarden"],
+    ["red-garden-light", "appSkinRedGardenLight"]
   ];
 
   return (
