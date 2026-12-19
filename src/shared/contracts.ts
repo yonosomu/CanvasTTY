@@ -631,6 +631,7 @@ export interface AppSettings {
   appSkin: AppSkinId;
   redGardenFlowers: boolean;
   redGardenWind: boolean;
+  redGardenRenderer: "auto" | "dom";
   snapToGrid: boolean;
   copyOnSelect: boolean;
   terminalEngine: TerminalEngineId;

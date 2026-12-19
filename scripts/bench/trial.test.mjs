@@ -12,6 +12,21 @@ const report = () => ({
 });
 const requiredNumbers = ["main.ready", "scenarios.pan.moves"];
 
+test("visible trials require explicit opt-in, two visible checkpoints and no focus", () => {
+  const visible = () => ({ ...report(), window: { visible: true, focused: false }, windowEnd: { visible: true, focused: false } });
+  assert.equal(validateTrial(visible()).valid, false);
+  assert.equal(validateTrial(visible(), { visible: true }).valid, true);
+  assert.equal(validateTrial(report(), { visible: true }).valid, false);
+  for (const key of ["window", "windowEnd"]) {
+    const hidden = visible();
+    hidden[key].visible = false;
+    assert.equal(validateTrial(hidden, { visible: true }).valid, false);
+    const focused = visible();
+    focused[key].focused = true;
+    assert.equal(validateTrial(focused, { visible: true }).valid, false);
+  }
+});
+
 test("a done benchmark trial still fails on errors, abnormal exit or missing measurements", () => {
   assert.equal(validateTrial(report(), { requiredNumbers }).valid, true);
   for (const change of [

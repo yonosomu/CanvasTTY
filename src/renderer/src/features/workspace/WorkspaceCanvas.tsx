@@ -47,6 +47,7 @@ import type { LimitsLoadState } from "../home/homeModel";
 import { homeGridPixelSize, homeLayoutFitsGrid } from "../home/homeLayout";
 import { HomeZone } from "../home/HomeZone";
 import { GardenVines } from "../home/VineLayer";
+import { GardenCanvas } from "../home/GardenCanvas";
 import { useReducedGardenMotion } from "../home/WindowRoses";
 import { createVineLayout } from "../home/gardenVines";
 import { SessionFailureDetails, sessionFailureDetails } from "../home/SessionFailureDetails";
@@ -575,14 +576,25 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): React.JSX.Element 
     ? Math.min(5, focusCandidates.length) : 0;
   const vines = useMemo(() => createVineLayout(homeBounds), [homeBounds]);
   const reducedGardenMotion = useReducedGardenMotion(gardenLevel > 0);
+  const [gardenFailed, setGardenFailed] = useState<"lost" | "unavailable" | null>(null);
+  const fallbackGarden = useCallback((painted: boolean) => setGardenFailed(painted ? "lost" : "unavailable"), []);
+  const automatic = settings.redGardenRenderer !== "dom";
+  useEffect(() => {
+    // Settle already displayed flowers on the first DOM frame after context
+    // loss. A startup failure still allows the first flowers to grow normally.
+    if (!automatic) setGardenFailed(null);
+    else if (gardenFailed === "lost") setGardenFailed("unavailable");
+  }, [automatic, gardenFailed]);
+  const accelerated = automatic && !gardenFailed;
   const compactGarden = useCameraSelector(camera, value => gardenLevel > 0 && value.zoom < SUMMARY_ZOOM)
-    || settings.canvasBackgroundPaused || reducedGardenMotion;
+    || settings.canvasBackgroundPaused || reducedGardenMotion || gardenFailed === "lost";
   const garden = useMemo(() => gardenLevel ? {
     vines,
     level: gardenLevel,
+    accelerated,
     compact: compactGarden,
     home: { width: homeBounds.size.width, height: homeBounds.size.height }
-  } : undefined, [vines, gardenLevel, compactGarden, homeBounds.size.width, homeBounds.size.height]);
+  } : undefined, [vines, gardenLevel, accelerated, compactGarden, homeBounds.size.width, homeBounds.size.height]);
   // Snap targets are built only for the card whose drag or resize starts, from the layout of that moment.
   const snapLayout = useRef<SnapLayout>({ fixed: [], windows: [], byLayer: new Map() });
   snapLayout.current = {
@@ -1495,7 +1507,13 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): React.JSX.Element 
           onPluginCanvasWheel={wheelNavigation.applyCanvasWheel}
         />}
         <div className={`workspace__windows ${homeEditing ? "workspace__windows--hidden" : ""}`} aria-hidden={homeEditing}>
-          {garden && surfacesMounted && <GardenVines vines={vines} compact={compactGarden} />}
+          {garden && surfacesMounted && (garden.accelerated
+            ? <GardenCanvas garden={garden} camera={camera} viewport={viewport}
+              light={settings.appSkin === "red-garden-light"}
+              moving={pointerNavigation.panning || wheelNavigation.wheelPanning || wheelNavigation.zooming}
+              hidden={homeEditing || !browserViewVisible || fullscreenSessionId !== null}
+              onFailure={fallbackGarden} />
+            : <GardenVines vines={vines} compact={compactGarden} />)}
           {surfacesMounted && renderedSessions
             .map((session) => (
               <PersistentTerminalCardHost key={session.id} fullscreen={fullscreenSessionId === session.id} fullscreenLayer={fullscreenLayer}>

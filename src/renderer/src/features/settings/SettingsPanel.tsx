@@ -305,7 +305,8 @@ export function SettingsPanel({
   const tabsIndicator = useSlidingIndicator(tabsRef, section, [open, locale]);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchTarget, setSearchTarget] = useState<string | null>(null);
-  const searchResults = searchSettings(searchQuery, locale);
+  const gardenTheme = settings.appSkin === "red-garden" || settings.appSkin === "red-garden-light";
+  const searchResults = searchSettings(searchQuery, locale).filter(entry => gardenTheme || entry.label !== "gardenRenderer");
 
   const applySubtab = (targetSection: SettingsSection, subtab?: string, label?: TranslationKey): void => {
     if (targetSection === "appearance" && subtab && ["theme", "terminals", "interface", "home"].includes(subtab)) {
@@ -1107,6 +1108,15 @@ export function SettingsPanel({
                       onChange={(appSkin) => void onChange({ appSkin })}
                     />
                   </SettingGroup>
+                  {gardenTheme && (
+                    <SettingGroup label={t(locale, "gardenRenderer")} description={t(locale, "gardenRendererDescription")}>
+                      <Segmented
+                        value={settings.redGardenRenderer}
+                        options={[["auto", t(locale, "gardenRendererAuto")], ["dom", t(locale, "gardenRendererDom")]]}
+                        onChange={(value) => void onChange({ redGardenRenderer: value === "dom" ? "dom" : "auto" })}
+                      />
+                    </SettingGroup>
+                  )}
                 </>
               )}
 

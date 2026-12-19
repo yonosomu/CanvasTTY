@@ -1,8 +1,16 @@
-// PF-02–PF-07. Runs only in the isolated benchmark app. The programmed
+// PF-02–PF-09. Runs only in the isolated benchmark app. The programmed
 // gesture exercises the renderer wheel path, not physical trackpad hardware.
 const { ipcMain } = require("electron");
+const { gardenState, stationaryFrames, checkGarden } = require("./garden-probe.cjs");
 const quantile = (values, fraction) => values.slice().sort((a, b) => a - b)[Math.ceil(values.length * fraction) - 1];
 const round = value => Math.round(value * 100) / 100;
+function frameStats(intervals) {
+  if (!intervals.length) throw Error("no frame intervals");
+  return {
+    frames: intervals.length, intervalP95Ms: round(quantile(intervals, .95)),
+    over25Ms: intervals.filter(dt => dt > 25).length, maxMs: round(Math.max(...intervals))
+  };
+}
 
 // These functions execute in the renderer. The launcher exercises the real
 // placement, PTY, settings and camera path (direct IPC creation bypasses it).
@@ -60,7 +68,9 @@ async function wheel(frames) {
   for (let i = 1; i < turns.length; i++) {
     const dx = turns[i].e - turns[0].e, dy = turns[i].f - turns[0].f;
     if (turns[i].a !== turns[0].a || Math.abs(dx + 330 * (i % 2)) > 1 || Math.abs(dy + 120 * (i % 2)) > 1) {
-      throw Error("wheel camera failed to follow a change of direction");
+      throw Error("wheel camera failed to follow a change of direction at step " + i * 30 +
+        ": dx=" + dx + " dy=" + dy + " zoom=" + turns[i].a + " initial=" + turns[0].a +
+        " visibility=" + document.visibilityState + " continuouslyVisible=" + window.__benchVisible);
     }
   }
   return { intervals, costs, commits: window.__benchRenderCounts.commits - commits };
@@ -68,6 +78,7 @@ async function wheel(frames) {
 
 module.exports = async function garden({ js, report, sample, wait, terminals, times, resources }) {
   const on = process.env.BENCH_GARDEN === "on";
+  const dom = process.env.BENCH_GARDEN_DOM === "1";
   const run = (fn, value) => js("(" + fn.toString() + ")(" + JSON.stringify(value) + ")");
   let ownerMessages = 0;
   const count = () => { ownerMessages++; };
@@ -80,8 +91,7 @@ module.exports = async function garden({ js, report, sample, wait, terminals, ti
     const after = await times();
     const { intervals, costs, commits } = result;
     return {
-      frames: intervals.length, intervalP95Ms: round(quantile(intervals, .95)),
-      over25Ms: intervals.filter(dt => dt > 25).length, maxMs: round(Math.max(...intervals)),
+      ...frameStats(intervals),
       dispatchP95Ms: round(quantile(costs, .95)), ownerMessages, commits,
       taskMsPerFrame: round((after.task - before.task) / intervals.length),
       cpu: load.cpu, rssMb: load.rssMb
@@ -111,33 +121,42 @@ module.exports = async function garden({ js, report, sample, wait, terminals, ti
       const ms = await run(launch, terminals);
       const scenes = { home, rest, launch: { cards: ms.length, firstMs: round(ms[0]), medianMs: round(quantile(ms, .5)),
         p95Ms: round(quantile(ms, .95)), maxMs: round(Math.max(...ms)) } };
-      const countShoots = () => js('document.querySelectorAll(".garden-sprout i").length');
       // IntersectionObserver runs after the first focused frame. Keep the
       // two-frame grace period outside the measured launch time on both builds.
       await js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
-      scenes.launch.stems = await countShoots();
-      if (on !== (scenes.launch.stems > 0)) throw Error("flower setting mismatch");
+      Object.assign(scenes.launch, await run(gardenState, "launch"));
+      // The WebGL layer may still be loading sprites. Keep both builds on
+      // the same two-frame deadline, then verify the actual settled layer.
+      if (!on && scenes.launch.renderer !== "off") throw Error("flowers enabled in control");
       scenes.growing = await measure();
       await wait(350);
-      scenes.growthAtRest = await sample(3);
+      const before = await run(gardenState, "growth");
+      let intervals;
+      const growth = await sample(3, async () => { intervals = await run(stationaryFrames, 3000); });
+      const after = await run(gardenState, "growth");
+      scenes.growthAtRest = { ...growth, ...frameStats(intervals), before, after, paints: after.paints - before.paints };
       await wait(4650);
-      if (on && !await js(`Array.from(document.querySelectorAll(".garden-sprout i")).some(el => {
-        const r = el.getBoundingClientRect();
-        return r.width && r.height && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight
-          && getComputedStyle(el).visibility === "visible" && !el.getAnimations({subtree:true}).some(a => a.playState === "running");
-      })`)) throw Error("no mature rose in viewport");
+      const mature = await run(gardenState, "mature");
+      checkGarden({ on, dom, before, after, mature });
       scenes.mature = await measure();
-      scenes.mature.stems = await countShoots();
-      scenes.mature.leaves = await js('document.querySelectorAll(".garden-sprout i b").length');
       await wait(350);
+      Object.assign(scenes.mature, await run(gardenState, "mature"));
+      checkGarden({ on, dom, before, after, mature: scenes.mature });
+      if (scenes.mature.paints < mature.paints) throw Error("garden paint counter reset during movement");
       scenes.idle = await sample(5);
+      const settled = await run(gardenState, "mature");
+      if (settled.renderer !== mature.renderer || settled.backend !== mature.backend || settled.paints !== scenes.mature.paints || settled.growing) {
+        throw Error("garden renderer changed or painted while idle");
+      }
+      const first = report.cycles[0]?.mature;
+      if (first && (first.renderer !== settled.renderer || first.backend !== settled.backend)) throw Error("renderer changed between cycles");
       if (repeated) scenes.idle.resources = await resources();
       const closed = await js("(async () => { const api = window.canvasTTY.terminal; const sessions = await api.list(); await Promise.all(sessions.map(s => api.dispose(s.id))); return sessions.length; })()");
       if (closed !== terminals) throw Error("unexpected session count before closing");
       await wait(1800);
       scenes.closed = await sample(1);
       if (repeated) scenes.closed.resources = await resources();
-      const remaining = await js('window.canvasTTY.terminal.list().then(rows => rows.length + document.querySelectorAll(".terminal-card,.garden-sprout,.garden-vine").length)');
+      const remaining = await js('window.canvasTTY.terminal.list().then(rows => rows.length + document.querySelectorAll(".terminal-card,.garden-sprout,.garden-vine,canvas.garden-canvas").length)');
       if (remaining !== 0) throw Error("sessions or garden nodes retained after closing");
       report.cycles.push(scenes);
       report.scenarios = scenes;

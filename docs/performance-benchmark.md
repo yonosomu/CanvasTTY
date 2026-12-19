@@ -15,9 +15,9 @@ node scripts/bench-runtime.mjs --app-only --runs 3 --terminals 8 --kbps 256 --fl
 
 Every run gets its own temporary `HOME` (with `GROK_HOME`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR` and the XDG
 folders inside it), userData and working folder, removed afterwards. The app runs from `out/` through a
-small harness in `scripts/bench-runtime/app/`: its windows are created hidden, off-screen and unfocusable,
-native dialogs are answered locally, `safeStorage` is off and `/usr/bin/security` is refused, so a run never
-shows a window, takes focus or touches the keychain. Temporary folders go under `/tmp` (or `BENCH_TMPDIR`)
+small harness in `scripts/bench-runtime/app/`. Windows start hidden and unfocusable.
+Only `--garden --visible` displays the isolated main window. The harness answers native dialogs
+locally, disables `safeStorage` and refuses access to `/usr/bin/security`. Temporary folders go under `/tmp` (or `BENCH_TMPDIR`)
 because the app's Unix sockets live in userData and macOS caps a socket path at 104 bytes.
 
 ## App scenarios
@@ -35,7 +35,7 @@ CPU % is per process kind, of one core, from the kernel's per-process CPU time (
 Component renders are counted by a minimal React DevTools hook the harness installs in the page; it needs no
 component names, so a minified build counts the same way.
 
-## Personal and Red Garden (PF-02 to PF-07)
+## Personal and Red Garden (PF-02 to PF-09)
 
 Use the **same harness** with each build of `out/`. The profile must retain the
 temporary user-data path, including when running an unpackaged build. The
@@ -44,6 +44,7 @@ window. It needs a graphical desktop with motion enabled, a working shell,
 and Ghostty. It does not import projects or agent credentials.
 
 ```sh
+node scripts/bench-runtime.mjs --garden --terminals 5 --runs 3 --garden-dom --json dom.json
 node scripts/bench-runtime.mjs --garden --terminals 5 --runs 3 --json garden.json
 node scripts/bench-runtime.mjs --garden --terminals 5 --runs 3 --no-flowers --json control.json
 node scripts/bench-runtime.mjs --garden --terminals 1 --runs 1 --check-wind --check-parked --json visibility.json
@@ -150,8 +151,8 @@ measured p95 values do not guarantee that every frame meets that budget.
 
 The matching three-run control for the first B series with flowers disabled recorded p95
 intervals of 17.5 and 17.3 ms, with zero intervals over 25 ms in both gestures.
-Its first gesture used 48.9% of one core and 671.9 MiB. Resumed growth is
-the remaining cost to investigate for a separate renderer (variant C).
+Its first gesture used 48.9% of one core and 671.9 MiB. Resumed growth motivated
+the separate renderer in variant C.
 The stationary sample without flowers used 5.1% of one core. The gesture
 results alone do not justify replacing the renderer.
 
@@ -240,7 +241,7 @@ per step.
 | Streaming | 49.1 | 729.3 | 485.9 | 1215 |
 | After load | 0.6 | 644.1 | 25.4 | 669 |
 
-### Installed Personal on macOS
+### Installed Personal B on macOS
 
 The local arm64 package passed strict signature verification. Its installed
 archive matched the packaged archive. Home opened in dark Red Garden with
@@ -249,6 +250,127 @@ running application processes measured 3.4% of one core and 1,287.2 MiB of
 summed RSS. The session list showed seven entries immediately before sampling.
 Activity was uncontrolled and shell processes were excluded. This sample
 cannot establish idle performance or the latency of a physical trackpad.
+
+### Red Garden C on Apple Silicon (PF-08, PF-09)
+
+Use the same application build for all three modes. `--garden-dom` selects
+the B renderer, `--garden` alone selects automatic acceleration and
+`--no-flowers` disables the flowerbed and window decorations. The automatic
+mode can fall back to DOM. The harness keeps the raw data from that run and
+excludes it from C. Compare the observed `scenarios.mature.renderer` and
+`backend`, the device pixel ratio, viewport, terminal count and visibility.
+The WebGL feature policy alone cannot identify the device that drew a frame.
+Only the benchmark requests the adapter category. It never writes a raw
+renderer string to its report.
+
+The default window is hidden. For a separate, attended desktop test,
+`--garden --visible --runs 1` shows an unfocused 980 × 680 window on top of
+other windows. Use a free screen. A real click or wheel event interrupts
+the trial. Hiding or resizing it also invalidates the run. Keep these
+measurements separate from the hidden 1440 × 1000 runs below.
+
+#### Rendering and recovery
+
+The [garden canvas](../src/renderer/src/features/home/GardenCanvas.tsx)
+loads a [packed atlas](../scripts/build-garden-atlas.mjs) when the first
+decorated card appears. The WebGL2 layer draws stems, joints, petals and
+vine segments in one instanced draw per nonempty frame. The camera moves
+the existing layer along with the cards. The cache includes 144 CSS px on
+each side and uses at most six million pixels. Nearby mutations and changes
+of scale can invalidate it. The scheduler stops after growth and pauses
+while the page is hidden. Terminal canvases remain separate.
+
+To reproduce the fallback check, start Red Garden with flowers enabled in
+an isolated profile. Open three plain terminals. On the decorative canvas,
+simulate context loss with `WEBGL_lose_context`. Verify that the original
+cards and sessions remain, one DOM garden replaces the shared canvas and
+the saved option is still Auto. Choose Standard and then Auto in Appearance
+→ Theme & canvas → Garden graphics. Check the light theme, then turn flowers
+off and on with WebGL2 unavailable. Initial fallback should still grow
+flowers. The renderer test also exercises allocation, upload and draw errors.
+
+Two independent fixtures used 47 stems and one vine in both palettes.
+Chromium screenshots at DPR 2 used SwiftShader with a controlled animation
+clock. Summed opacity at each of 17 samples, 0.5 s apart, was divided by
+its final value. The largest difference was 0.10 percentage point in dark
+mode and 0.74 in light mode. Final coverage was 0.17% and 0.27% higher
+in C respectively. Edges were slightly softer. A 1.5 s pan preserved the
+frame on return and advancing the clock by another three seconds after
+maturity added no GPU draws. The separate Electron test exercised Metal,
+renderer loss, retry, the settings search and the same three live PTYs.
+
+#### Matched background trials, 19 December 2026
+
+All three modes ran on the M3 above. The test harness used the same
+compiled files as the installed arm64 Personal package. Each run started
+with a new profile, wind enabled and five empty Ghostty terminals. Each
+measurement used a hidden window at 1440 × 1000 CSS px, DPR 2, with
+background throttling disabled. The order was C / off / B, B / C / off,
+off / B / C. A separate interrupted foreground trial was discarded.
+
+Each column reports the median of three per-run values except the worst
+launch and the total number of long intervals. The harness uses nearest-rank
+quantiles. For five openings, the run p95 is that run's maximum. The first
+gesture moves the canvas during growth. The next three-second stationary
+sample covers resumed growth, followed by a second gesture and five seconds
+of rest. All C runs used Metal. CPU means the cost of the Electron processes
+in units of one CPU core, including the CPU used by the GPU process.
+
+| Five terminals | B · DOM | C · WebGL2 | Flowers off |
+|---|---:|---:|---:|
+| Click to centred card, p50 (ms) | 20.4 | 16.0 | 15.6 |
+| Click to centred card, p95 (ms) | 51.4 | 25.4 | 20.3 |
+| Worst of 15 openings (ms) | 58.7 | 55.3 | 50.1 |
+| First gesture, p95 (ms) | 17.5 | 17.3 | 17.7 |
+| First gesture, task time per step (ms) | 3.33 | 2.07 | 2.28 |
+| First gesture, CPU (%) | 57.1 | 38.1 | 46.3 |
+| First gesture, RSS (MiB) | 773.8 | 760.8 | 612.5 |
+| Stationary growth phase, CPU (%) | 76.6 | 22.4 | 8.7 |
+| Stationary growth phase, RSS (MiB) | 872.9 | 740.5 | 605.1 |
+| Stationary growth phase, p95 (ms) | 16.9 | 17.5 | 17.5 |
+| Second gesture, p95 (ms) | 17.4 | 17.2 | 17.1 |
+| Second gesture, CPU (%) | 39.1 | 44.2 | 38.6 |
+| Both gestures, intervals over 25 ms out of 720 | 0 | 0 | 0 |
+| Five shells at rest, CPU (%) | 3.6 | 3.2 | 3.2 |
+| Five shells at rest, RSS (MiB) | 883.8 | 743.9 | 613.7 |
+
+With five terminals the CPU cost during resumed growth fell by
+70.8% relative to B. The median summed RSS after growth was
+139.9 MiB lower. The two implementations share the same layout. Their render
+lists differ. B counted 34 stems. C prepared 51 to cover the full cached
+rectangle. Both counted two vines. All runs registered zero synchronous
+wheel ownership requests. During the second gesture, median app CPU rose
+from 39.1% to 44.2% of a core. The first gesture used less CPU. The
+interval p95 changed by only 0.2 ms on the first gesture and
+0.2 ms on the second. Intervals near the refresh period do not
+establish a steady 60 FPS on a physical display. Compare opening times,
+growth and panning separately. These opening times end when the new card
+reaches the centre tolerance. Shell startup and first output can take longer.
+
+Each of the next rows is a single stress run. The two gesture p95 values
+are separate from the stationary growth CPU sample.
+
+| Renderer | Terminals | Launch p50 / p95 / max (ms) | Pan p95, first / second (ms) | Pan CPU, first / second (%) | Growth CPU (%) | Rest RSS (MiB) |
+|---|---:|---:|---:|---:|---:|---:|
+| B | 20 | 16.5 / 25.4 / 51.8 | 17.6 / 17.6 | 71.0 / 32.6 | 75.6 | 916.8 |
+| C | 20 | 16.7 / 34.2 / 52.3 | 18.0 / 17.7 | 62.3 / 38.0 | 27.0 | 796.5 |
+| B | 50 | 16.8 / 27.1 / 41.3 | 17.1 / 16.8 | 62.2 / 38.0 | 74.9 | 1130.3 |
+| C | 50 | 16.7 / 25.3 / 50.3 | 17.6 / 17.3 | 61.7 / 33.2 | 22.7 | 949.8 |
+
+With 20 shells the launch p95 rose from 25.4 to 34.2 ms. With 50 shells
+one of C's 240 pan intervals exceeded 25 ms (26.9 ms during the first
+gesture). The other three stress runs recorded no such interval. A single
+run per mode and count cannot establish how common either effect is.
+
+An independent C run used three open/close cycles of five shells each
+with `--cycles 3 --check-wind --check-parked`. After each close there were
+zero cards, sessions or garden nodes. Summed Electron RSS was
+660.6 / 655.7 / 658.1 MiB. The renderer reported 2782 / 2818 / 2818
+event listeners and the output acknowledgement channel had 1 / 1 / 1
+listeners. A short series does not prove a long-term memory bound.
+Home with the wind stopped used 2.0% of one core over ten seconds.
+The additional Ghostty check parked the buffer after 634 ms and
+restored it in 27 ms with the same canvas, shell PID and session.
 
 ## Micro-benchmarks
 

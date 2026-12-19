@@ -207,6 +207,7 @@ const FALLBACK_SETTINGS: AppSettings = {
   appSkin: "classic",
   redGardenFlowers: true,
   redGardenWind: true,
+  redGardenRenderer: "auto",
   snapToGrid: true,
   copyOnSelect: false,
   terminalEngine: "ghostty",

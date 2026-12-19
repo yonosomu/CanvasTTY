@@ -7,8 +7,10 @@ import { BrowserWindow as Base, dialog as realDialog, shell as realShell } from 
 globalThis.__benchIpc = { terminalDataBytes: 0 };
 export class BrowserWindow extends Base {
   constructor(options = {}) {
+    // Hidden garden runs need a rendering clock. Visible ones need real
+    // visibilitychange events, suppressed if background throttling is off.
     const webPreferences = process.env.BENCH_GARDEN
-      ? { ...options.webPreferences, backgroundThrottling: false } : options.webPreferences;
+      ? { ...options.webPreferences, backgroundThrottling: globalThis.__benchVisibleGarden === true } : options.webPreferences;
     super({ ...options, webPreferences, show: false, x: -32000, y: -32000, focusable: false, paintWhenInitiallyHidden: true });
     const contents = this.webContents;
     const send = contents.send.bind(contents);

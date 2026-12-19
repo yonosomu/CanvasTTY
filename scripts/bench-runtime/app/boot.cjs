@@ -1,4 +1,4 @@
-// Benchmark harness entry (Electron main): loads the built app from BENCH_ROOT/out/main with hidden windows
+// Benchmark harness entry (Electron main): loads the built app from BENCH_ROOT/out/main with initially hidden windows
 // (hidden-electron.mjs), keychain access refused (no-keychain.mjs) and a render counter in the page, then runs
 // the scenarios and writes one JSON report to BENCH_OUT. Started by scripts/bench-runtime.mjs.
 const { app, session } = require("electron");
@@ -9,6 +9,12 @@ const { join } = require("node:path");
 const { pathToFileURL } = require("node:url");
 
 const env = process.env;
+const visible = env.BENCH_VISIBLE === "1";
+if (visible) {
+  try { require("./garden-window.cjs").assertVisibleGarden(env); }
+  catch (error) { console.error(error.message); process.exit(7); }
+  globalThis.__benchVisibleGarden = true;
+}
 const MAIN = join(env.BENCH_ROOT, "out", "main") + "/";
 const report = { errors: [], rendererErrors: [], scenarios: {} };
 const save = () => writeFileSync(env.BENCH_OUT, JSON.stringify(report, null, 1));
@@ -131,6 +137,11 @@ async function scenarios(win) {
   }
   report.readyAfterMs = Date.now() - started;
   if (env.BENCH_GARDEN) {
+    Object.assign(report, require("./garden-probe.cjs").gardenFeatureStatus(app.getGPUFeatureStatus()));
+    await js("document.documentElement.dataset.gardenProbe = 'true'");
+    if (visible && !await js("(" + require("./garden-window.cjs").watchVisibility.toString() + ")()")) {
+      throw Error("garden page is hidden");
+    }
     const resources = async () => {
       const { metrics } = await win.webContents.debugger.sendCommand("Performance.getMetrics");
       const electron = new Set(app.getAppMetrics().map(m => m.pid));
@@ -141,6 +152,10 @@ async function scenarios(win) {
       };
     };
     await require("./garden.cjs")({ js, report, sample, wait, terminals, resources, times: () => rendererTimes(win) });
+    await js("delete document.documentElement.dataset.gardenProbe");
+    if (visible && !await js("window.__benchVisible === true && !document.hidden")) {
+      throw Error("visible garden was hidden or resized during measurement");
+    }
     if (env.BENCH_CHECK_PARKED === "1") {
       await require("./parked-ghostty.cjs")({ win, js, report, wait });
     }
@@ -214,11 +229,16 @@ app.whenReady().then(() => {
     const { BrowserWindow } = require("electron");
     const win = BrowserWindow.getAllWindows()[0];
     if (!win) { report.errors.push("no window"); save(); app.exit(8); return; }
-    report.window = { visible: win.isVisible(), focused: win.isFocused() };
     if (win.isVisible() || win.isFocused()) { report.errors.push("ABORT: window visible or focused"); save(); app.exit(7); return; }
-    win.setContentSize(1440, 1000);
-    try { await scenarios(win); } catch (error) { report.errors.push(`scenario: ${error.message}`); }
-    report.windowEnd = { visible: win.isVisible(), focused: win.isFocused() };
+    try {
+      if (!visible) win.setContentSize(1440, 1000);
+      const interrupted = visible && require("./garden-window.cjs").showGarden(win, app.getPath("userData"), report);
+      report.window = { visible: win.isVisible(), focused: win.isFocused() };
+      if (visible) await Promise.race([interrupted, scenarios(win)]);
+      else await scenarios(win);
+    } catch (error) { report.errors.push(`scenario: ${error.message}`); }
+    if (win.isDestroyed()) report.errors.push("benchmark window was destroyed");
+    else report.windowEnd = { visible: win.isVisible(), focused: win.isFocused() };
     report.done = true;
     report.valid = report.errors.length === 0 && report.rendererErrors.length === 0;
     save();

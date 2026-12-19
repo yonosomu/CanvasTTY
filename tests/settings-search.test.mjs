@@ -2,6 +2,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { searchSettings, SETTINGS_SEARCH_ENTRIES } from "../src/renderer/src/features/settings/settingsSearch.ts";
 
+test("PF-08: garden graphics can be located by label and renderer in either locale", () => {
+  for (const locale of ["ru", "en"]) {
+    for (const query of ["графика сада", "Garden graphics", "WebGL", "Розы", "GPU"]) {
+      assert.ok(searchSettings(query, locale).some(result =>
+        result.section === "appearance" && result.subtab === "theme" && result.label === "gardenRenderer"));
+    }
+    assert.ok(searchSettings("red garden", locale).some(result => result.label === "appSkin"));
+  }
+});
+
 test("settings search finds limit controls in either language and ignores whitespace/case", () => {
   for (const locale of ["ru", "en"]) {
     for (const query of ["  LIMIT   DISPLAY ", "отображение лимитов"]) {

@@ -1,19 +1,19 @@
 #!/usr/bin/env node
-// Runtime cost benchmark: memory and CPU of the built app in hidden windows (idle, N terminal cards, a
+// Runtime cost benchmark: memory and CPU of the built app in isolated windows (idle, N terminal cards, a
 // fixed-rate output flood in every card, 10 s after it, a canvas pan) plus micro-benchmarks of the
 // main-process hot paths. Every run gets its own throw-away HOME, userData and working folder, and the app
-// never reads the keychain or shows a window. See docs/performance-benchmark.md.
+// refuses keychain access. Only --garden --visible shows an unfocused window. See docs/performance-benchmark.md.
 //
 //   npx electron-vite build            # the app scenarios measure out/
 //   node scripts/bench-runtime.mjs [--runs 3] [--terminals 8] [--kbps 1024] [--flood-seconds 20]
 //                                  [--micro-only | --app-only | --pan-only] [--json report.json]
-//   node scripts/bench-runtime.mjs --garden [--terminals 5] [--cycles 1] [--no-flowers | --check-wind] [--check-parked]
+//   node scripts/bench-runtime.mjs --garden [--terminals 5] [--cycles 1] [--no-flowers | --garden-dom] [--check-wind] [--visible | --check-parked]
 import { spawn } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir, cpus, totalmem, release } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { invalidateTrial, readTrial, reapTrial, successfulTrials } from "./bench/trial.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -21,8 +21,8 @@ const HERE = join(ROOT, "scripts", "bench-runtime");
 // Short temporary paths: the app puts Unix sockets under userData, and macOS caps a socket path at 104 bytes.
 const TEMP = process.env.BENCH_TMPDIR || (process.platform === "win32" ? tmpdir() : "/tmp");
 
-function options(argv) {
-  const result = { runs: 3, terminals: 8, kbps: 1024, floodSeconds: 20, micro: true, app: true, panOnly: false, json: null };
+export function options(argv) {
+  const result = { runs: 3, terminals: 8, kbps: 1024, floodSeconds: 20, micro: true, app: true, panOnly: false, visible: false, json: null };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     const value = () => argv[++i];
@@ -34,6 +34,8 @@ function options(argv) {
     else if (flag === "--app-only") result.micro = false;
     else if (flag === "--pan-only") { result.micro = false; result.panOnly = true; }
     else if (flag === "--garden") { result.micro = false; result.garden = true; }
+    else if (flag === "--visible") result.visible = true;
+    else if (flag === "--garden-dom") result.gardenDom = true;
     else if (flag === "--no-flowers") result.noFlowers = true;
     else if (flag === "--check-parked") result.checkParked = true;
     else if (flag === "--check-wind") result.checkWind = true;
@@ -41,12 +43,15 @@ function options(argv) {
     else if (flag === "--json") result.json = resolve(value());
     else throw new Error(`Unknown option ${flag}`);
   }
+  if (!Number.isSafeInteger(result.runs) || result.runs < 1) throw new Error("--runs requires a positive integer");
   if (result.garden && (!result.app || result.panOnly || !Number.isInteger(result.terminals)
       || result.terminals < 1 || result.terminals > 50 || !Number.isInteger(result.cycles ?? 1)
       || (result.cycles ?? 1) < 1 || result.cycles > 10)) throw new Error("--garden requires 1–50 terminals and 1–10 cycles");
-  if (!result.garden && (result.cycles !== undefined || result.noFlowers || result.checkParked || result.checkWind)) {
-    throw new Error("--cycles, --no-flowers, --check-wind and --check-parked require --garden");
+  if (!result.garden && (result.visible || result.gardenDom || result.cycles !== undefined || result.noFlowers || result.checkParked || result.checkWind)) {
+    throw new Error("--visible, --garden-dom, --cycles, --no-flowers, --check-wind and --check-parked require --garden");
   }
+  if (result.visible && result.checkParked) throw new Error("--check-parked requires a hidden window");
+  if (result.gardenDom && result.noFlowers) throw new Error("--garden-dom requires flowers");
   if (result.checkWind && result.noFlowers) throw new Error("--check-wind requires flowers");
   return result;
 }
@@ -118,6 +123,7 @@ async function appRun(settings) {
   const out = join(userData, "..", `${userData.split("/").at(-1)}-report.json`);
   const garden = settings.garden ? {
     lastDirectory: work, appSkin: "red-garden", terminalEngine: "ghostty", redGardenWind: true,
+    redGardenRenderer: settings.gardenDom ? "dom" : "auto",
     redGardenFlowers: !settings.noFlowers, canvasBackgroundPaused: false,
     homeGridSize: { columns: 12, rows: 8 },
     homeLayout: [
@@ -137,6 +143,8 @@ async function appRun(settings) {
     BENCH_TERMINALS: String(settings.terminals), BENCH_FLOOD_SECONDS: String(settings.floodSeconds),
     BENCH_PAN_ONLY: settings.panOnly ? "1" : "0",
     BENCH_GARDEN: settings.garden ? (settings.noFlowers ? "off" : "on") : "",
+    BENCH_VISIBLE: settings.visible ? "1" : "0",
+    BENCH_GARDEN_DOM: settings.gardenDom ? "1" : "0",
     BENCH_CHECK_PARKED: settings.checkParked ? "1" : "0",
     BENCH_CHECK_WIND: settings.checkWind ? "1" : "0",
     BENCH_CYCLES: String(settings.cycles ?? 1)
@@ -146,8 +154,12 @@ async function appRun(settings) {
     let exit = null;
     const timeout = settings.garden ? 120_000 + (settings.cycles ?? 1) * 90_000 : 240_000 + settings.floodSeconds * 1000;
     await run(electron, [join(HERE, "app")], env, timeout).catch((error) => { exit = error; });
-    report = readTrial(out, { exitError: exit, requiredNumbers: settings.garden ? [
+    report = readTrial(out, { exitError: exit, visible: settings.visible, requiredNumbers: settings.garden ? [
       "readyAfterMs", "scenarios.launch.medianMs", "scenarios.growing.frames", "scenarios.mature.frames",
+      "scenarios.growthAtRest.frames", "scenarios.growthAtRest.intervalP95Ms", "scenarios.growthAtRest.rssMb.electron",
+      "scenarios.growthAtRest.cpu.renderer", "scenarios.mature.stems", "scenarios.mature.growing",
+      "scenarios.growthAtRest.before.growing", "scenarios.growthAtRest.after.growing", "scenarios.growthAtRest.paints",
+      "scenarios.mature.paints", "scenarios.mature.vines",
       "scenarios.mature.dispatchP95Ms", "scenarios.closed.rssMb.electron",
       ...(settings.checkWind ? ["scenarios.rest.rssMb.electron"] : []),
       ...(settings.checkParked ? ["pf06.releaseMs", "pf06.returnMs"] : [])
@@ -228,6 +240,24 @@ function table(result) {
   return lines.join("\n");
 }
 
+// Compare the measured renderer with the requested trial, after recording
+// the raw results. A fallback is useful for diagnostics but cannot stand in
+// for either a forced DOM control or an automatic WebGL run.
+export function validateGardenSeries(reports, settings) {
+  const trials = successfulTrials(reports);
+  if (!trials.length) return;
+  const expected = settings.noFlowers ? "off" : settings.gardenDom ? "dom" : "webgl2";
+  const keys = trials.map(({ scenarios, viewport }) =>
+    JSON.stringify([scenarios.mature.renderer, scenarios.mature.backend, viewport]));
+  const { renderer } = trials[0].scenarios.mature;
+  let issue;
+  if (new Set(keys).size > 1) issue = "garden renderer, backend or viewport changed across trials";
+  else if (expected === "webgl2" && renderer === "dom") issue = "automatic garden used DOM. Run --garden-dom to measure B";
+  else if (renderer !== expected) issue = "garden renderer does not match the requested trial";
+  if (issue) for (const trial of trials) invalidateTrial(trial, issue);
+  return issue;
+}
+
 async function main() {
   const settings = options(process.argv.slice(2));
   if (settings.app && !existsSync(join(ROOT, "out", "main", "index.js"))) {
@@ -246,7 +276,12 @@ async function main() {
       const report = await appRun(settings);
       if (!report.valid) process.stderr.write(`  invalid trial: ${JSON.stringify(report.validationErrors)}\n`);
       result.runs.app.push(report);
+      if (settings.visible && !report.valid) break;
     }
+  }
+  if (settings.garden) {
+    const issue = validateGardenSeries(result.runs.app, settings);
+    if (issue) process.stderr.write(`Invalid comparison: ${issue}. See individual runs.\n`);
   }
   result.trials = Object.fromEntries(Object.entries(result.runs).map(([kind, reports]) => [kind, {
     total: reports.length, valid: successfulTrials(reports).length, invalid: reports.filter((report) => !report.valid).length
@@ -259,7 +294,7 @@ async function main() {
   if (Object.values(result.trials).some((counts) => counts.invalid > 0)) process.exitCode = 1;
 }
 
-main().catch((error) => {
+if (import.meta.main ?? (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)) main().catch((error) => {
   process.stderr.write(`${error.stack ?? error}\n`);
   process.exit(1);
 });

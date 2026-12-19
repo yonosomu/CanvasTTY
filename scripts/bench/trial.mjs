@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { isAbsolute, parse, resolve } from "node:path";
 
 /** Completion is not success: keep failed trials intact, but out of successful aggregates. */
-export function validateTrial(report, { exitError = null, requiredNumbers = [] } = {}) {
+export function validateTrial(report, { exitError = null, requiredNumbers = [], visible = false } = {}) {
   const trial = report && typeof report === "object" && !Array.isArray(report)
     ? report : { errors: [], rendererErrors: [] };
   const failures = [];
@@ -18,8 +18,8 @@ export function validateTrial(report, { exitError = null, requiredNumbers = [] }
     else for (const error of trial[field]) failures.push(`${field}: ${error}`);
   }
   for (const field of ["window", "windowEnd"]) {
-    if (trial[field]?.visible !== false || trial[field]?.focused !== false) {
-      failures.push(`${field} was not confirmed hidden and unfocused`);
+    if (trial[field]?.visible !== visible || trial[field]?.focused !== false) {
+      failures.push(`${field} was not confirmed ${visible ? "visible" : "hidden"} and unfocused`);
     }
   }
   for (const path of requiredNumbers) {

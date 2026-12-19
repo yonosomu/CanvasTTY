@@ -113,6 +113,8 @@ export function createVineLayout(home: SessionBounds) {
   }
   return {
     version: () => version,
+    // Bounds only. Both renderers see the same live card positions, including uncommitted drags.
+    entries: () => cards.entries(),
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };

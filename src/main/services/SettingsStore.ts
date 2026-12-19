@@ -562,6 +562,7 @@ function createDefaults(systemLocale: string, platform: string): AppSettings {
     appSkin: "classic",
     redGardenFlowers: true,
     redGardenWind: true,
+    redGardenRenderer: "auto",
     snapToGrid: true,
     copyOnSelect: false,
     terminalEngine: "ghostty",
@@ -900,6 +901,8 @@ export function normalizeSettings(
       : fallback.appSkin,
     redGardenFlowers: typeof source.redGardenFlowers === "boolean" ? source.redGardenFlowers : fallback.redGardenFlowers ?? true,
     redGardenWind: typeof source.redGardenWind === "boolean" ? source.redGardenWind : fallback.redGardenWind ?? true,
+    redGardenRenderer: source.redGardenRenderer === "auto" || source.redGardenRenderer === "dom"
+      ? source.redGardenRenderer : fallback.redGardenRenderer ?? "auto",
     snapToGrid: typeof source.snapToGrid === "boolean" ? source.snapToGrid : fallback.snapToGrid,
     copyOnSelect: typeof source.copyOnSelect === "boolean" ? source.copyOnSelect : fallback.copyOnSelect,
     terminalEngine: TERMINAL_ENGINES.has(source.terminalEngine as TerminalEngineId)

@@ -1,32 +1,15 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import type { SessionBounds, Size } from "../../../../shared/contracts";
 import type { createVineLayout } from "./gardenVines";
+import { gardenSprouts } from "./gardenSprouts";
 
 export interface GardenGrowth {
   level: number;
   home: Size;
   vines: ReturnType<typeof createVineLayout>;
   compact?: boolean;
+  accelerated?: boolean;
 }
-
-// Append new shoots in order so established stems keep their keys and timing.
-type Stem = readonly [variety: "rose" | "bloom" | "cup" | "bud", offset: number, height: number, lean: number];
-const outer: readonly Stem[] = [
-  ["rose", 52, 200, -4], ["cup", 104, 128, -8], ["bud", 23, 100, 8], ["bloom", 65, 77, 6],
-  ["bud", 141, 171, -7], ["cup", 29, 255, 7], ["bloom", 178, 116, -10], ["rose", 116, 72, -3]
-];
-const inner: readonly Stem[] = [
-  ["cup", 43, 149, 6], ["bud", 86, 102, -7], ["rose", 19, 75, 4],
-  ["bloom", 114, 173, -6], ["bud", 57, 224, 6], ["rose", 150, 100, -8], ["cup", 77, 59, 2]
-];
-// The upper branches lean out of the corners. The lower ones trail beneath the sill.
-// Offsets here are fractions of the card width so branches follow a resize.
-const upper: readonly Stem[] = [
-  ["cup", .095, 99, -17], ["bud", .16, 62, 24], ["bloom", .89, 84, 23], ["rose", .79, 53, -8]
-];
-const lower: readonly Stem[] = [
-  ["bud", .87, 97, 138], ["bloom", .78, 70, 193], ["rose", .23, 86, -143], ["cup", .31, 57, -168]
-];
 
 interface WindowRosesProps extends SessionBounds {
   garden?: GardenGrowth;
@@ -69,7 +52,8 @@ export const WindowRoses = memo(function WindowRoses({ position, size, garden, i
   const vines = garden?.vines;
   const { x, y } = position;
   const { width, height } = size;
-  const { root, near: inRange } = useGardenVisibility(Boolean(garden));
+  const dom = Boolean(garden && !garden.accelerated);
+  const { root, near: inRange } = useGardenVisibility(dom);
   const level = Math.min(5, garden?.level ?? 0);
   const [settled, setSettled] = useState(0);
   const compact = garden?.compact || inRange === false;
@@ -81,53 +65,26 @@ export const WindowRoses = memo(function WindowRoses({ position, size, garden, i
     vines?.set(id, { position: { x, y }, size: { width, height } });
   }, [vines, id, x, y, width, height]);
   useLayoutEffect(() => () => vines?.remove(id), [vines, id]);
-  const space = useSyncExternalStore(vines?.subscribe ?? noSubscription, () => vines?.space(id));
-  if (!garden) return null;
+  const space = useSyncExternalStore((dom && vines?.subscribe) || noSubscription, () => dom ? vines?.space(id) : undefined);
+  if (!garden || !dom) return null;
   const { home } = garden;
   const bottom = y + height;
   const west = x + width / 2 < home.width / 2;
-  const seed = id.length ? id.charCodeAt(id.length - 1) : 0;
-
-  const cluster = (stems: readonly Stem[], edge: "outer" | "inner" | "top" | "bottom") => {
-    const near = edge === "inner";
-    const vertical = edge === "top" || edge === "bottom";
-    const count = (density: number) => !density ? 0
-      : vertical ? 2 + Math.floor(density / 2) : (near ? 2 : 3) + density;
-    const side = vertical ? edge : (near === west ? "right" : "left");
-    const gap = space?.[side] ?? Infinity;
-    const spread = Math.min(1, gap / 340);
-    const scale = vertical ? Math.min(1, width / 480, gap / 168)
-      : Math.min(1, height / 290) * Math.min(1, gap / 112, .32 + .68 * gap / 274);
-    if (gap < (vertical ? 64 : 18)) return null;
-    return stems.slice(0, Math.min(count(level), 1 + Math.floor(gap / 45))).map(([variety, offset, length, lean], i) => {
-      const mature = i < count(grown);
-      const variation = (seed * (i + 3) % 13) - 6;
-      const h = Math.round((length + variation) * scale);
-      const w = Math.round(h * .56);
-      const angle = lean + variation;
-      // The centre of the flower is about three quarters of a stem above the root.
-      // Compensate for inward lean so a fully opened rose clears the frame.
-      const distance = Math.max(w / 2 + h * .75 * Math.sin(angle * Math.PI / 180), offset * spread);
-      const delay = .25 * (i % 4) + (near || edge === "bottom" ? .45 : edge === "top" ? .2 : 0);
-      return <i key={edge + i} data-edge={edge} data-rose={variety} data-grown={mature || undefined} style={{
-        left: vertical ? width * offset - w / 2 : (near ? width + distance : -distance) - w / 2,
-        width: w, height: h,
-        bottom: vertical ? (edge === "top" ? height - 7 : 6) : -5 - (i * 3 + seed) % 10,
-        rotate: `${(near ? -1 : 1) * angle}deg`,
-        scale: near ? "-1 1" : undefined,
-        "--delay": `${delay}s`,
-        "--duration": `${4.5 + (i * 7 + seed) % 15 / 10}s`
-      } as CSSProperties}>{!mature && <><b /><b /><b /></>}</i>;
-    });
-  };
 
   return <span ref={root} aria-hidden="true" className="garden-sprout" style={{
     width, height, top: -height,
     transform: `translate(${x}px, ${bottom}px) scaleX(${west ? 1 : -1})`
   }}>
     {inRange && <>
-      {cluster(outer, "outer")}{cluster(inner, "inner")}
-      {cluster(upper, "top")}{cluster(lower, "bottom")}
+      {gardenSprouts({ id, width, height, west, level, grown, space }).map(sprout => (
+        <i key={sprout.key} data-edge={sprout.edge} data-rose={sprout.variety} data-grown={sprout.mature || undefined} style={{
+          left: sprout.left, width: sprout.width, height: sprout.height, bottom: sprout.bottom,
+          rotate: `${sprout.angle}deg`,
+          scale: sprout.mirror ? "-1 1" : undefined,
+          "--delay": `${sprout.delay}s`,
+          "--duration": `${sprout.duration}s`
+        } as CSSProperties}>{!sprout.mature && <><b /><b /><b /></>}</i>
+      ))}
       {grown < level && <span className="garden-cycle" key={level}
         onAnimationEnd={() => setSettled(level)} />}
     </>}

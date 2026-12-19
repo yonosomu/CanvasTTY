@@ -626,6 +626,12 @@
 
 /* Each plant has a fixed root, three independent leaf joints and a crown.
    The four rows of each stalk sprite share the same local coordinates. */
+.garden-canvas {
+  position: absolute;
+  z-index: -2;
+  pointer-events: none;
+  user-select: none;
+}
 .garden-sprout { display: none; }
 .workspace[data-garden-flowers] .workspace__windows .garden-sprout {
   display: block;

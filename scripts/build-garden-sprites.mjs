@@ -58,3 +58,4 @@ try {
 } finally {
   await browser.close();
 }
+await import("./build-garden-atlas.mjs");

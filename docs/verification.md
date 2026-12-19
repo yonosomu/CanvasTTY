@@ -4,7 +4,7 @@
 
 [Оглавление проекта](../spec/overview.md) · [План](plan.md) · [Связи](../spec/integration.md)
 
-Всего сценариев — 165. В этом срезе **PASS** — 116, **PARTIAL** — 47, **BLOCKED** — 0, **NOT TESTED** — 2.
+Всего сценариев — 167. В этом срезе **PASS** — 117, **PARTIAL** — 48, **BLOCKED** — 0, **NOT TESTED** — 2.
 
 ## Как читать результаты
 
@@ -343,7 +343,7 @@ dsh 0.2.2-rc.2 и dsh-TUI 0.21.3. Для тестовых запусков не 
 | TH-13 | Розы у окон | Component, UI | PARTIAL | [red-garden](../tests/red-garden.test.mjs) | В Personal видны цветы у терминала. В компоненте проверены перетаскивание, изменение размера, отключение сада и закрытие. Пауза проверена в Chromium, системное уменьшение движения на Mac не переключали |
 | TH-14 | Гаммы и шестерёнка | Integration, UI | PASS | [red-garden](../tests/red-garden.test.mjs), [settings-normalizer](../tests/settings-normalizer.test.mjs) | В Personal проверены светлая и тёмная гаммы и видимость шестерёнки. Проверены отступы мини-карты для четырёх углов и повторное чтение настроек |
 | TH-15 | Лозы между окнами | Unit, Component | PASS | [garden-vines](../tests/garden-vines.test.mjs), [red-garden](../tests/red-garden.test.mjs) | Проверены три направления, препятствие, сетка 10 × 10, изменение зазора и закрытие. На тестовой сцене Chromium при 6 и 240 есть связь, при 241 её нет. Расчёт независим от камеры |
-| TH-16 | Рост и плотность | Component, UI | PASS | [red-garden](../tests/red-garden.test.mjs) | В Electron проверено расположение ростков у терминала, в Chromium проверены фазы на 2,2, 4,2 и 8 секундах, четыре стороны и обе гаммы. От 11 до 23 побегов, тесные промежутки скрывают часть цветов. Оценка плавности ведётся отдельно в PF-01 |
+| TH-16 | Рост и плотность | Component, UI | PASS | [red-garden](../tests/red-garden.test.mjs) | Обе гаммы, 11–23 побега на свободном окне. При расширении узкого зазора семь взрослых роз сохраняют возраст. В Chromium проверены 17 фаз через 0,5 с и возврат из паузы без изменения изображения. См. PF-08. |
 
 <details><summary>Смежные тесты модуля</summary>
 
@@ -380,18 +380,20 @@ dsh 0.2.2-rc.2 и dsh-TUI 0.21.3. Для тестовых запусков не 
 |---|---|---|---|---|---|
 | BL-01 | Состав сборки | Integration | PASS | [node-pty-patch](../tests/node-pty-patch.test.mjs), [node-pty-bundle-audit](../tests/node-pty-bundle-audit.test.mjs), [packaging-runtime](../tests/packaging-runtime.test.mjs) | Проверены правила упаковки и тестовый архив с нативной частью |
 | BL-02 | Совместимость помощников | Integration | PASS | [native-helper-catalog](../tests/native-helper-catalog.test.mjs), [native-helper-mcp-parity](../tests/native-helper-mcp-parity.test.mjs), [native-helper-runtime-parity](../tests/native-helper-runtime-parity.test.mjs) | Сверены встроенные каталоги и ответы двух реализаций |
-| BL-03 | Рабочая сборка Personal | Build, UI | PASS | [electron-builder.personal.cjs](../electron-builder.personal.cjs) | Собран и установлен локальный Personal arm64 с вариантом B. Контрольная сумма app.asar совпала, настройки при замене пакета не изменились. Открыта домашняя зона Red Garden. Обе установки прошли проверку подписей, см. OV-01 |
+| BL-03 | Рабочая сборка Personal | Build, UI | PARTIAL | [electron-builder.personal.cjs](../electron-builder.personal.cjs) | Personal arm64 обновлён с B до C с сохранением настроек и резервной копии B. Сверены идентификатор, SHA‑256 архива и 805 файлов сборки. Обе установки и копия B прошли строгую проверку подписей. В B проверялся запуск приложения. В C проверка ограничена фоном, отдельное окно из Finder не запускалось. |
 | BL-04 | Пакеты основных платформ | Auto, Manual | PARTIAL | [appimage-smoke](../tests/appimage-smoke.test.mjs), [windows-pipe-host-transport](../tests/windows-pipe-host-transport.test.mjs), [release-artifacts](../tests/release-artifacts.test.mjs) | Нужна приёмка всех типов установщика на целевых системах |
 | BL-05 | Выпуск и приватность | Integration | PASS | [repository-security](../tests/repository-security.test.mjs), [release-artifacts](../tests/release-artifacts.test.mjs) | Проверены содержимое дерева и правила приёмки выпусков без публикации |
 | UP-01 | Переходы обновления | Integration | PASS | [update-service](../tests/update-service.test.mjs), [settings-updates](../tests/settings-updates.test.mjs), [mac-update-cache](../tests/mac-update-cache.test.mjs) | Состояния проверены на подменённых адаптерах. Рабочая установка не заменялась |
 | UP-02 | Ручной режим | Auto, Manual | PARTIAL | [update-notice](../tests/update-notice.test.mjs), [settings-updates](../tests/settings-updates.test.mjs) | Требуется наблюдение таймера и меню в пакетах |
 | PF-01 | Стоимость холста | Integration | PASS | [Методика](performance-benchmark.md), [стенд](../scripts/bench-runtime.mjs) | По три сопоставимых прогона исходной и итоговой сборок на восьми реальных PTY. В покое без окон CPU приложения 0,5 → 0,6% одного ядра. При передаче 30,0 Ми единиц UTF-16 за прогон CPU вырос с 44,1 до 49,1%, RSS снизился с 763,3 до 729,3 МиБ, после нагрузки с 698,4 до 644,1 МиБ. Дочерние процессы и фазы см. в методике |
 | PF-02 | Панорамирование тачпадом | Unit, UI | PARTIAL | [canvas-zoom-limits](../tests/canvas-zoom-limits.test.mjs), [жест](../scripts/bench-runtime/app/garden.cjs) | 120 событий со сменой направления. Без видимой вкладки 120 → 0 синхронных подтверждений. В компоненте проверены потеря фокуса, отложенный кадр, скрытие и возврат. Нужен физический трекпад, см. CV-02, CV-08 и BR-02 |
-| PF-03 | Появление окна | Unit, Integration, UI | PASS | [session-launch-preferences](../tests/session-launch-preferences.test.mjs), [settings-persistence](../tests/settings-persistence.test.mjs) | В трёх сериях по пять терминалов медиана до центрирования 267,1 → 26,8 мс. Самое медленное открытие в B заняло 140,7 мс при ориентире 100 мс. В отдельном Electron форма FreeHand и реальный PTY с подставным CLI дали DOM-фокус и центрирование через 24 мс, маркер прочитан и подтверждён. Повторы, сбои и ожидание записи папки и профиля Hermes проверены на подменённом хранилище. Системный фокус и время ответа модели не измерялись |
+| PF-03 | Появление окна | Unit, Integration, UI | PASS | [session-launch-preferences](../tests/session-launch-preferences.test.mjs), [settings-persistence](../tests/settings-persistence.test.mjs) | В сравнении исходной версии с B по трём сериям из пяти терминалов медиана до центрирования 267,1 → 26,8 мс. Самое медленное открытие в B заняло 140,7 мс при ориентире 100 мс. В отдельном Electron форма FreeHand и реальный PTY с подставным CLI дали DOM-фокус и центрирование через 24 мс, маркер прочитан и подтверждён. Повторы, сбои и ожидание записи папки и профиля Hermes проверены на подменённом хранилище. Системный фокус и время ответа модели не измерялись. В C для пяти окон p50 составил 16,0 мс, самое долгое открытие 55,3 мс, см. PF-09 |
 | PF-04 | Затраты сада | Component, UI | PASS | [red-garden](../tests/red-garden.test.mjs), [garden-vines](../tests/garden-vines.test.mjs) | Обе гаммы в скрытом Electron. При непрерывном жесте фаза роста после фиксации паузы не менялась 377 мс, затем рост возобновился. Отдаление до 41,6% и возврат не запустили рост заново. На пяти окнах p95 между кадрами 399,6 → 17,3 мс, в первой контрольной серии B без роз — 17,5 мс. См. также TH-10 и TH-16 |
 | PF-05 | Масштаб рабочей области | Unit, UI | PASS | [minimap-geometry](../tests/minimap-geometry.test.mjs), [стенд](../scripts/bench-runtime/app/garden.cjs) | В первой серии B для 1, 5, 20 и 50 реальных PTY p95 движения во время роста составил 17,5, 17,2, 17,3 и 17,2 мс соответственно. На пяти терминалах итоговой сборки 124 → 2 обновления React за 120 шагов. В Electron проверены сдвиг рамки, переход на Home по ещё движущейся мини-карте и возврат к окну |
 | PF-06 | Дальние терминалы | Unit, Integration, UI | PASS | [terminal-paint-visibility](../tests/terminal-paint-visibility.test.mjs), [parked-ghostty](../scripts/bench-runtime/app/parked-ghostty.cjs) | Реальный PTY, Ghostty WebGPU. Буфер 1343 × 714 → 0 × 0 через 636 мс, восстановлен за 29 мс. Совпали ID сессии, PID оболочки и элемент canvas. Подтверждены разбор и поиск маркера в альтернативном экране, возврат к основному экрану и ввод в полноэкранной карточке. Границы проверки фокуса см. TM-04 |
-| PF-07 | Стабильность памяти | Integration, UI | PASS | [циклы закрытия](../scripts/bench-runtime/app/garden.cjs) | Пять серий по пять реальных PTY за 114 с, после закрытия нет карточек и сессий, RSS 503,1 → 590,0 МиБ. В дополнительных 15 сериях с явной сборкой мусора каждый раз оставалось 1 551 обработчик и 1 292 узла, число процессов вернулось к исходному. Проверка не исключает утечек за много часов |
+| PF-07 | Стабильность памяти | Integration, UI | PASS | [циклы закрытия](../scripts/bench-runtime/app/garden.cjs) | В B пять серий по пять реальных PTY за 114 с, после закрытия нет карточек и сессий, RSS 503,1 → 590,0 МиБ. В дополнительных 15 сериях с явной сборкой мусора каждый раз оставалось 1 551 обработчик и 1 292 узла, число процессов вернулось к исходному. Проверка не исключает утечек за много часов |
+| PF-08 | Графический слой сада | Unit, Integration, UI | PASS | [Оформление](../spec/appearance.md) | 47 побегов и одна лоза в двух гаммах. Расхождение в доле роста до 0,75 п. п. Взрослый сад не перерисовывался в покое. В скрытом Electron проверены отказ при запуске, потеря контекста и возврат на Metal с сохранением трёх PTY. Скрытие и смена размера дополнительно проверены с виртуальными часами. |
+| PF-09 | Сопоставление B и C | Integration | PASS | [Стенд](../scripts/bench-runtime.mjs) | Скрытые окна 1 440 × 1 000, DPR 2. С пятью PTY каждый режим проверен трижды, с 20 и 50 выполнено по одному прогону B и C. При пяти PTY во время роста загрузка CPU снизилась с 76,6% до 22,4% ядра, RSS после роста с 883,8 до 743,9 МиБ. При перемещении холста со взрослыми розами загрузка CPU выросла с 39,1% до 44,2%. Ввод с трекпада и вывод на дисплей не проверялись, см. PF-02. |
 
 <details><summary>Смежные тесты модуля</summary>
 
@@ -401,6 +403,9 @@ dsh 0.2.2-rc.2 и dsh-TUI 0.21.3. Для тестовых запусков не 
 - BL-05 — [build-dependency-security](../tests/build-dependency-security.test.mjs), [js-yaml-security](../tests/js-yaml-security.test.mjs), [docs-links](../tests/docs-links.test.mjs)
 - UP-01 — [host-version](../tests/host-version.test.mjs)
 - PF-01 — [canvas-card-render-cost](../tests/canvas-card-render-cost.test.mjs), [raf-accumulator](../tests/raf-accumulator.test.mjs), [pty-resource-smoke-cycle](../tests/pty-resource-smoke-cycle.test.mjs)
+- PF-08, TH-13–TH-16 — [побеги](../tests/garden-sprouts.test.mjs), [траектории](../tests/garden-trails.test.mjs), [рост](../tests/garden-bloom.test.mjs), [атлас](../tests/garden-atlas.test.mjs)
+- PF-08, PF-05 — [состояние сада](../tests/garden-scene.test.mjs), [разворот камеры](../tests/garden-coverage.test.mjs), [подготовка кадра](../tests/garden-batch.test.mjs), [остановка и сбои](../tests/garden-renderer.test.mjs)
+- PF-09 — [движок и условия сравнения](../tests/bench-garden.test.mjs), [годность замеров](../scripts/bench/trial.test.mjs)
 
 </details>
 
@@ -422,7 +427,7 @@ dsh 0.2.2-rc.2 и dsh-TUI 0.21.3. Для тестовых запусков не 
    в рабочем дереве этой версии. В отдельном окружении заданы временные
    HOME, кэш и короткий TMPDIR. На macOS длина пути к локальному сокету
    влияет на результат. Для полного прогона используется `npm test`.
-   В полном прогоне из 3 386 тестов прошли 3 378, ошибок нет, восемь
+   В полном прогоне из 3 431 теста прошли 3 423, ошибок нет, восемь
    пропущены. Пропуски относятся к PowerShell и UNC в Windows, нативному
    окну Linux, двум проверкам bubblewrap, запуску из недоступного AppImage
    и двум проверкам настоящего Claude Code. Эти условия остаются
@@ -468,6 +473,18 @@ dsh 0.2.2-rc.2 и dsh-TUI 0.21.3. Для тестовых запусков не 
    3,4% одного ядра. Суммарный RSS в конце измерения составил 1 287,2 МиБ.
    Активность в сессиях не контролировалась. Физический жест на трекпаде
    в итоговой сборке не проверен.
+7. В Personal C отдельно прошли 483 целевых теста, проверка типов,
+   проверка секретов и личных путей в исходниках и сборке. Скрытые
+   проверки терминала и браузера повторены успешно. В изолированной
+   копии с тремя PTY отключали только контекст сада. При потере контекста
+   действующие карточки сохранились. Параметр «Авто» остался выбран.
+   Через поиск настроек проверен переход «Обычная» → «Авто». Смена
+   гаммы сохранила графический слой. Отдельно проверен запуск без WebGL2
+   с ростом обычных роз. В изолированном Electron дополнительно загружены
+   интерфейс и preload из установленного `app.asar`. Проверены русские
+   названия «Графика сада», «Авто» и «Обычная» и сохранение трёх сессий
+   после сбоя графики. Приложение из Finder не запускалось. Результаты
+   14 фоновых прогонов приведены в [отчёте стенда](performance-benchmark.md).
 
 Число тестов и количество продуктовых сценариев различаются. Для изменения
 правила требуется повторно проверить его ID и связи из [плана](plan.md).

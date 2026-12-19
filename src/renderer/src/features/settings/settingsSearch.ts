@@ -31,7 +31,8 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { section: "appearance", subtab: "theme", label: "canvasPattern" },
   { section: "appearance", subtab: "theme", label: "canvasColor" },
   { section: "appearance", subtab: "theme", rawLabel: { ru: "Фоны и живые обои", en: "Backgrounds and live wallpapers" } },
-  { section: "appearance", subtab: "theme", label: "appSkin" },
+  { section: "appearance", subtab: "theme", label: "appSkin", keywords: ["red garden"] },
+  { section: "appearance", subtab: "theme", label: "gardenRenderer", description: "gardenRendererDescription", keywords: ["webgl", "red garden"] },
 
   { section: "appearance", subtab: "terminals", label: "terminalEngine", description: "terminalEngineDescription" },
   { section: "appearance", subtab: "terminals", label: "terminalPadding", description: "terminalPaddingDescription", keywords: ["padding", "margin", "отступ", "край", "пространство"] },

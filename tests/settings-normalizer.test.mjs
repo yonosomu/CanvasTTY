@@ -173,7 +173,7 @@ test("Garden palettes survive restart and retain the same independent flags and 
   t.after(() => rm(dir, { recursive: true, force: true }));
   const original = new SettingsStore(dir, "ru", "darwin");
   const initial = await original.load();
-  await original.update({ appSkin: "red-garden", redGardenWind: false, redGardenFlowers: true });
+  await original.update({ appSkin: "red-garden", redGardenWind: false, redGardenFlowers: true, redGardenRenderer: "dom" });
   let expected = "red-garden";
   for (const next of ["red-garden-light", "classic", "red-garden"]) {
     const fresh = new SettingsStore(dir, "ru", "darwin");
@@ -181,6 +181,7 @@ test("Garden palettes survive restart and retain the same independent flags and 
     assert.equal(read.appSkin, expected);
     assert.equal(read.redGardenWind, false);
     assert.equal(read.redGardenFlowers, true);
+    assert.equal(read.redGardenRenderer, "dom");
     assert.deepEqual(read.homeLayout, initial.homeLayout);
     assert.deepEqual(read.homeGridSize, initial.homeGridSize);
     assert.equal(read.palette, initial.palette);
@@ -498,6 +499,10 @@ test("application skin accepts supported choices and rejects unknown values", ()
   assert.equal(garden.redGardenFlowers, false);
   assert.equal(normalizeSettings({ redGardenWind: "no" }, fallback).redGardenWind, true);
   assert.equal(normalizeSettings({ redGardenFlowers: null }, fallback).redGardenFlowers, true);
+  assert.equal(normalizeSettings({}, fallback).redGardenRenderer, "auto");
+  assert.equal(normalizeSettings({ redGardenRenderer: "dom" }, fallback).redGardenRenderer, "dom");
+  assert.equal(normalizeSettings({ redGardenRenderer: true }, { ...fallback, redGardenRenderer: "dom" }).redGardenRenderer, "dom");
+  assert.equal(normalizeSettings({ redGardenRenderer: "auto" }, { ...fallback, redGardenRenderer: "dom" }).redGardenRenderer, "auto");
 });
 
 test("terminal border skin persists across settings reload", async () => {

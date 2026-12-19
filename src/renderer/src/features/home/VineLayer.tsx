@@ -1,6 +1,7 @@
 import { memo, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useGardenVisibility, type GardenGrowth } from "./WindowRoses";
 import type { GardenVine } from "./gardenVines";
+import { vineGeometry } from "./gardenTrails";
 
 type VineProps = Pick<GardenVine, "from" | "to"> & Pick<GardenGrowth, "compact">;
 const Vine = memo(function Vine({ from, to, compact }: VineProps): React.JSX.Element {
@@ -9,17 +10,7 @@ const Vine = memo(function Vine({ from, to, compact }: VineProps): React.JSX.Ele
   useLayoutEffect(() => {
     if (compact || near === false) setGrown(true);
   }, [compact, near]);
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  const length = Math.hypot(dx, dy);
-  const bend = Math.min(24, length * .28);
-  const leaf = Math.min(56, length * .58);
-  const crown = Math.min(46, length * .72);
-  const angle = Math.atan2(dy, dx);
-  // Two tips cross the centre, then curl back around their partner's stem.
-  const trail = `M -4 0 C ${.06 * length} 0 ${.09 * length} ${-bend} ${.23 * length} ${-bend * .68}
-    S ${.42 * length} ${bend * .44} ${.5 * length} 0
-    S ${.63 * length} ${-bend * .6} ${.68 * length} ${bend * .13}`;
+  const { length, bend, leaf, crown, angle, trail } = vineGeometry(to.x - from.x, to.y - from.y);
   return <span ref={root} aria-hidden="true" className="garden-vine" data-grown={grown || compact || undefined} style={{
     left: from.x, top: from.y, width: length, transform: `rotate(${angle}rad)`
   }}>
