@@ -5,10 +5,43 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { EventEmitter } from "node:events";
 import { startupPageUrl } from "../src/main/startupPage.ts";
+import personalBuild from "../electron-builder.personal.cjs";
 
 import { installBrowserCanvasHud } from "../src/main/services/browser/BrowserCanvasHud.ts";
 
 const mainPath = new URL("../src/main/index.ts", import.meta.url);
+
+test("the renamed macOS build keeps the Personal profile and local channel", async () => {
+  const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  const { productName, extraMetadata, appId } = personalBuild;
+  assert.equal(productName, "CanvasTTY by yonosomu");
+  assert.equal(extraMetadata.productName, productName);
+  assert.equal(extraMetadata.name, "canvastty-personal");
+  assert.equal(appId, "io.github.yonosomu.canvastty.personal");
+  assert.ok(manifest.scripts["package:personal"].includes(`VITE_BUILD_CHANNEL=LOCAL VITE_APP_NAME='${productName}'`));
+  const source = await readFile(mainPath, "utf8");
+  const setup = source.slice(source.indexOf("const isLocalHomeLab"), source.indexOf("const skipSessionReopen"));
+  for (const [name, packaged, override, expected, personal] of [
+    [productName, true, null, "/data/canvastty-personal", true],
+    [extraMetadata.name, true, null, "/data/canvastty-personal", true],
+    ["CanvasTTY Personal", true, null, "/data/canvastty-personal", true],
+    [productName, true, "/tmp/test", "/tmp/test", true],
+    ["CanvasTTY", true, null, null, false],
+    [productName, false, null, "/data/CanvasTTY-Dev", false]
+  ]) {
+    let profile = null;
+    const app = {
+      isPackaged: packaged, getName: () => name, getPath: () => "/data",
+      setPath(key, path) { assert.equal(key, "userData"); profile = path; }
+    };
+    const env = override ? { CANVASTTY_USER_DATA_DIR: override } : {};
+    const local = runInNewContext(`${setup}; isPersonal`, {
+      app, process: { env, platform: "darwin" }, join: (...parts) => parts.join("/"), isAbsolute: path => path.startsWith("/")
+    });
+    assert.equal(local, personal, name);
+    assert.equal(profile, expected, name);
+  }
+});
 
 /** startApplication from the main entry, run against stubs: the order of its startup steps is what is tested. */
 async function startApplicationWith(context) {

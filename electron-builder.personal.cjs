@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const yaml = require("yaml");
 const base = yaml.parse(fs.readFileSync(path.join(__dirname, "electron-builder.yml"), "utf8"));
-const productName = "CanvasTTY Personal";
+const productName = "CanvasTTY by yonosomu";
 
 module.exports = {
   ...base,

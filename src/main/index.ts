@@ -118,7 +118,8 @@ configureCanvasLinkStartup(app);
 const isLocalHomeLab = app.isPackaged && ["CanvasTTY Live Home Lab", "canvastty-live-home-lab"].includes(app.getName());
 const isLocalV2Lab = app.isPackaged && ["CanvasTTY 2.0 Alpha", "canvastty-v2-alpha"].includes(app.getName());
 const isLocalLab = isLocalHomeLab || isLocalV2Lab;
-const isPersonal = app.isPackaged && ["CanvasTTY Personal", "canvastty-personal"].includes(app.getName());
+const isPersonal = app.isPackaged && ["CanvasTTY by yonosomu", "CanvasTTY Personal", "canvastty-personal"].includes(app.getName());
+const macAppName = isPersonal ? app.getName() : "CanvasTTY";
 if (isLocalLab && process.platform === "darwin" && !process.env.CANVASTTY_USER_DATA_DIR) {
   const appBundle = dirname(dirname(dirname(process.execPath)));
   // Outside electron-builder's mac-arm64 output: rebuilding must preserve media/timers.
@@ -1137,7 +1138,7 @@ async function initializeServices(ipc: IpcRegistrar): Promise<void> {
       if (locale === installedLocale) return;
       Menu.setApplicationMenu(Menu.buildFromTemplate(
         macApplicationMenuTemplate(
-          "CanvasTTY", locale, () => checkUpdatesFromMenu?.(),
+          macAppName, locale, () => checkUpdatesFromMenu?.(),
           requestMacQuit
         )
       ));
@@ -1406,7 +1407,7 @@ function attentionStatusLabel(status: "needs_approval" | "failed", locale: Local
   return locale === "ru" ? "Сессия завершилась с ошибкой" : "Session failed";
 }
 
-const requestMacQuit = createQuitConfirmation("CanvasTTY", options => {
+const requestMacQuit = createQuitConfirmation(macAppName, options => {
   const parent = BrowserWindow.getFocusedWindow();
   return parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
 }, () => app.quit());

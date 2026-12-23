@@ -17,6 +17,9 @@ import "./styles/appSkins.css";
 import "./styles/patterns.css";
 import "./styles/redGarden.css";
 
+if (import.meta.env.VITE_BUILD_CHANNEL === "LOCAL" && import.meta.env.VITE_APP_NAME) {
+  document.title = import.meta.env.VITE_APP_NAME;
+}
 const container = document.getElementById("root")!;
 window.addEventListener("error", (event) => {
   try {
